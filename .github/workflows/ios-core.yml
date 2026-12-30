@@ -9,16 +9,35 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ios-core-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   ios:
-    runs-on: macos-26
+    # Both cross-compile the same arm64 core. Arm runners are often out of capacity.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26-intel, macos-26]
+    runs-on: ${{ matrix.runner }}
     env:
       BUILD_DIR: build/ios-arm64
       FRAMEWORK: azahar.libretro.framework
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 1G
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+      - name: Restore compiler cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .ccache
+          key: ios-core-${{ matrix.runner }}-${{ github.run_id }}
+          restore-keys: ios-core-${{ matrix.runner }}-
+      - name: Install ccache
+        run: command -v ccache || brew install ccache
       - name: Configure
         run: >
           cmake . -B $BUILD_DIR
@@ -34,8 +53,16 @@ jobs:
           -DCITRA_USE_PRECOMPILED_HEADERS=OFF
           -DCITRA_WARNINGS_AS_ERRORS=OFF
           -DENABLE_OPT=OFF
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
       - name: Build
         run: cmake --build $BUILD_DIR --target azahar_libretro --config Release -j $(sysctl -n hw.ncpu)
+      - name: Save compiler cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache
+          key: ios-core-${{ matrix.runner }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Package framework
         run: |
           mkdir -p "out/$FRAMEWORK"
@@ -55,6 +82,6 @@ jobs:
         run: cd out && zip -qry azahar.libretro.framework.zip "$FRAMEWORK"
       - uses: actions/upload-artifact@v4
         with:
-          name: azahar-libretro-ios-framework
+          name: azahar-libretro-ios-framework-${{ matrix.runner }}
           path: out/azahar.libretro.framework.zip
           if-no-files-found: error
