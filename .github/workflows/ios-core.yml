@@ -83,7 +83,7 @@ jobs:
       - name: Check exported functions
         run: |
           nm -gU "out/$FRAMEWORK/azahar.libretro" | awk '{print $3}' | sort > exported.txt
-          sort src/citra_libretro/libretro.osx.def | tr -d '\r' | grep . > expected.txt
+          tr -d '\r' < src/citra_libretro/libretro.osx.def | grep '^_' | sort > expected.txt
           missing=$(comm -13 exported.txt expected.txt)
           if [ -n "$missing" ]; then echo "Missing exports:"; echo "$missing"; exit 1; fi
           otool -L "out/$FRAMEWORK/azahar.libretro"
@@ -93,4 +93,25 @@ jobs:
         with:
           name: azahar-libretro-ios-framework-${{ matrix.runner }}
           path: out/azahar.libretro.framework.zip
+          if-no-files-found: error
+      - name: Put the core into the Manic EMU sideload app
+        env:
+          IPA: ManicEMU.v2.1.0.SideloadJIT.ipa
+          IPA_VERSION: v2.1.0
+          IPA_SHA256: e4d0b920ed24da30315a4afa055c60d877a3bffb78aacd766fe674e5da1fa37d
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/$IPA" "https://github.com/Manic-EMU/ManicEMU/releases/download/$IPA_VERSION/$IPA"
+          echo "$IPA_SHA256  $RUNNER_TEMP/$IPA" | shasum -a 256 -c -
+          mkdir ipa && unzip -q "$RUNNER_TEMP/$IPA" -d ipa
+          target="ipa/Payload/ManicEmuSideload.app/Frameworks/$FRAMEWORK"
+          test -f "$target/azahar.libretro"
+          cp "out/$FRAMEWORK/azahar.libretro" "$target/azahar.libretro"
+          # The sideloading tool signs the whole app again.
+          codesign --force --sign - "$target"
+          cd ipa && zip -qry ../ManicEMU-AzaharPlus-Rooms.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ManicEMU-AzaharPlus-Rooms-${{ matrix.runner }}
+          path: ManicEMU-AzaharPlus-Rooms.ipa
+          compression-level: 0
           if-no-files-found: error
