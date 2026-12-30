@@ -37,7 +37,16 @@ jobs:
           key: ios-core-${{ matrix.runner }}-${{ github.run_id }}
           restore-keys: ios-core-${{ matrix.runner }}-
       - name: Install ccache
-        run: command -v ccache || brew install ccache
+        # Homebrew has no Intel bottles for this macOS and would compile ccache's dependencies.
+        env:
+          VERSION: 4.14.4
+          SHA256: de1429cbcd37d761c5b01153aa99f6f7df7b9a6796d0bd6661bea72782954c72
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "https://github.com/ccache/ccache/releases/download/v$VERSION/ccache-$VERSION-darwin.tar.gz"
+          echo "$SHA256  ccache-$VERSION-darwin.tar.gz" | shasum -a 256 -c -
+          tar -xzf "ccache-$VERSION-darwin.tar.gz"
+          dirname "$(find "$PWD" -name ccache -type f -perm +111 | head -1)" >> "$GITHUB_PATH"
       - name: Configure
         run: >
           cmake . -B $BUILD_DIR
