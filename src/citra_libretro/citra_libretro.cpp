@@ -2,6 +2,8 @@
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
 
+#include <algorithm>
+#include <cstring>
 #include <list>
 #include <numeric>
 #include <vector>
@@ -16,6 +18,12 @@
 #endif
 #include "libretro.h"
 
+#include "citra_libretro/libretro_azahar.h"
+
+#if defined(__APPLE__) && defined(__aarch64__)
+extern "C" void AzaharReleaseIosJitArena(void);
+#endif
+
 #include "audio_core/libretro_input.h"
 #include "audio_core/libretro_sink.h"
 #include "video_core/gpu.h"
@@ -29,14 +37,18 @@
 #include "video_core/video_core.h"
 
 #include "citra_libretro/citra_libretro.h"
+#include "citra_libretro/camera/libretro_camera.h"
+#include "citra_libretro/camera/libretro_camera_factory.h"
 #include "citra_libretro/core_settings.h"
 #include "citra_libretro/environment.h"
 #include "citra_libretro/input/input_factory.h"
+#include "citra_libretro/room_client.h"
 
 #include "common/arch.h"
 #if CITRA_ARCH(x86_64)
 #include "common/x64/cpu_detect.h"
 #endif
+#include "common/common_paths.h"
 #include "common/file_util.h"
 #include "common/logging/backend.h"
 #include "common/logging/filter.h"
@@ -44,12 +56,19 @@
 #include "common/string_util.h"
 #include "core/core.h"
 #include "core/frontend/applets/default_applets.h"
+#include "citra_libretro/applets/swkbd_apple.h"
 #include "core/frontend/image_interface.h"
 #include "core/hle/kernel/kernel.h"
 #include "core/hle/kernel/memory.h"
+#include "core/hle/service/nfc/nfc.h"
+#include "core/hle/service/nfc/nfc_u.h"
 #include "core/hle/kernel/process.h"
 #include "core/loader/loader.h"
 #include "core/memory.h"
+#include "core/file_sys/cia_container.h"
+#include "core/hle/service/am/am.h"
+#include "core/hle/service/fs/archive.h"
+#include "core/loader/smdh.h"
 
 #ifdef HAVE_LIBRETRO_VFS
 #include <streams/file_stream_transforms.h>
@@ -57,7 +76,7 @@
 
 class CitraLibRetro {
 public:
-    CitraLibRetro() : log_filter(Common::Log::Level::Debug) {}
+    CitraLibRetro() : log_filter(Common::Log::Level::Warning) {}
 
     Common::Log::Filter log_filter;
     std::unique_ptr<EmuWindow_LibRetro> emu_window;
@@ -67,6 +86,9 @@ public:
 };
 
 CitraLibRetro* emu_instance;
+// Apple keyboard callback storage
+static retro_azahar_keyboard_callback_t s_retro_azahar_keyboard_callback = nullptr;
+static std::shared_ptr<SoftwareKeyboard::AppleKeyboard> s_apple_keyboard;
 
 void retro_init() {
     emu_instance = new CitraLibRetro();
@@ -87,7 +109,11 @@ void retro_init() {
     Core::System::GetInstance().RegisterImageInterface(
         std::make_shared<Frontend::ImageInterface>());
 
+    // Register camera factory for camera support
+    LibRetro::Camera::RegisterCameraFactory();
+
     LibRetro::Input::Init();
+    LibRetro::Room::Init();
 }
 
 void retro_deinit() {
@@ -96,11 +122,18 @@ void retro_deinit() {
         Core::System::GetInstance().Shutdown();
     }
 
+    LibRetro::Room::Shutdown();
     LibRetro::Input::Shutdown();
 
     delete emu_instance;
 
     Common::Log::Stop();
+
+#if defined(__APPLE__) && defined(__aarch64__)
+    // Drop the process-lifetime SpinLock CodeBlock, then unmap the 256MB
+    // iOS 26 arena so PPSSPP can probe PSP memory in this process.
+    AzaharReleaseIosJitArena();
+#endif
 }
 
 unsigned retro_api_version() {
@@ -216,6 +249,8 @@ static void UpdateSettings() {
  * libretro callback; Called every game tick.
  */
 void retro_run() {
+    LibRetro::Room::ShowPendingMessages();
+
     if (!emu_instance->game_loaded) {
         // Game failed to load (e.g. encrypted ROM, bad path).
         // Present an empty frame so RetroArch doesn't hang.
@@ -287,6 +322,13 @@ void retro_run() {
 
     while (!emu_instance->emu_window->HasSubmittedFrame()) {
         auto result = Core::System::GetInstance().RunLoop();
+
+        if (result == Core::System::ResultStatus::ShutdownRequested) {
+            // Initial setup (Artic Base) completed — the 3DS requested a reboot,
+            // which is converted to shutdown when DoingInitialSetup() is true.
+            LibRetro::Shutdown();
+            return;
+        }
 
         if (result != Core::System::ResultStatus::Success) {
             std::string errorContent = Core::System::GetInstance().GetStatusDetails();
@@ -379,6 +421,8 @@ static void setup_memory_maps() {
 }
 
 static bool do_load_game() {
+    LibRetro::Room::JoinIfEnabled(Core::System::GetInstance());
+
     const Core::System::ResultStatus load_result{
         Core::System::GetInstance().Load(*emu_instance->emu_window, LibRetro::settings.file_path)};
 
@@ -524,6 +568,9 @@ bool retro_load_game(const struct retro_game_info* info) {
 
     UpdateSettings();
 
+    // Initialize libretro camera interface
+    LibRetro::Camera::InitializeCameraInterface();
+
     // If using HW rendering, don't actually load the game here. azahar wants
     // the graphics context ready and available before calling System::Load.
     LibRetro::settings.file_path = info->path;
@@ -644,7 +691,9 @@ bool retro_load_game(const struct retro_game_info* info) {
 
 void retro_unload_game() {
     LOG_DEBUG(Frontend, "Unloading game...");
+    LibRetro::Camera::ShutdownCameraInterface();
     Core::System::GetInstance().Shutdown();
+    LibRetro::Room::Leave();
 }
 
 unsigned retro_get_region() {
@@ -734,6 +783,12 @@ bool retro_unserialize(const void* data, size_t size) {
     if (!system.IsPoweredOn())
         return false;
 
+    // Going back in time would desynchronize the other players (also covers rewinding).
+    if (LibRetro::Room::IsConnected()) {
+        LOG_ERROR(Frontend, "Unable to load a state while connected to multiplayer");
+        return false;
+    }
+
     if (!DrainAsyncOperations(system)) {
         return false;
     }
@@ -760,3 +815,340 @@ size_t retro_get_memory_size(unsigned id) {
 void retro_cheat_reset() {}
 
 void retro_cheat_set(unsigned index, bool enabled, const char* code) {}
+
+unsigned retro_azahar_extension_version(void) {
+    return RETRO_AZAHAR_EXTENSION_VERSION;
+}
+
+bool retro_azahar_load_amiibo(const char* path) {
+    if (!Core::System::GetInstance().IsPoweredOn()) {
+        return false;
+    }
+
+    auto nfc = Core::System::GetInstance().ServiceManager().GetService<Service::NFC::NFC_U>("nfc:u");
+    if (!nfc) {
+        return false;
+    }
+
+    return nfc->LoadAmiibo(path);
+}
+
+bool retro_azahar_is_searching_amiibo() {
+    if (!Core::System::GetInstance().IsPoweredOn()) {
+        return false;
+    }
+
+    auto nfc = Core::System::GetInstance().ServiceManager().GetService<Service::NFC::NFC_U>("nfc:u");
+    if (!nfc) {
+        return false;
+    }
+
+    return nfc->IsSearchingForAmiibos();
+}
+
+void retro_azahar_remove_amiibo() {
+    if (!Core::System::GetInstance().IsPoweredOn()) {
+        return;
+    }
+
+    auto nfc = Core::System::GetInstance().ServiceManager().GetService<Service::NFC::NFC_U>("nfc:u");
+    if (!nfc) {
+        return;
+    }
+
+    nfc->RemoveAmiibo();
+}
+
+void retro_azahar_set_keyboard_callback(retro_azahar_keyboard_callback_t callback) {
+    s_retro_azahar_keyboard_callback = callback;
+
+    if (callback) {
+        // Create and register AppleKeyboard if callback is set
+        if (!s_apple_keyboard) {
+            s_apple_keyboard = std::make_shared<SoftwareKeyboard::AppleKeyboard>();
+        }
+
+        // Set up the internal callback that converts to C API
+        SoftwareKeyboard::AppleKeyboard::SetKeyboardRequestCallback(
+            [](const SoftwareKeyboard::AppleKeyboardConfig& config) {
+                if (s_retro_azahar_keyboard_callback) {
+                    retro_azahar_keyboard_config c_config{};
+                    c_config.button_config = config.button_config;
+                    c_config.accept_mode = config.accept_mode;
+                    c_config.multiline_mode = config.multiline_mode;
+                    c_config.max_text_length = config.max_text_length;
+                    c_config.max_digits = config.max_digits;
+                    c_config.hint_text = config.hint_text;
+                    c_config.button_text = config.button_text;
+                    c_config.button_text_count = config.button_text_count;
+                    c_config.prevent_digit = config.prevent_digit;
+                    c_config.prevent_at = config.prevent_at;
+                    c_config.prevent_percent = config.prevent_percent;
+                    c_config.prevent_backslash = config.prevent_backslash;
+                    c_config.prevent_profanity = config.prevent_profanity;
+                    c_config.enable_callback = config.enable_callback;
+
+                    s_retro_azahar_keyboard_callback(&c_config);
+                }
+            });
+
+        // Register the AppleKeyboard with the system
+        Core::System::GetInstance().RegisterSoftwareKeyboard(s_apple_keyboard);
+        LOG_INFO(Frontend, "Apple keyboard registered");
+    } else {
+        // Unregister: restore default keyboard
+        SoftwareKeyboard::AppleKeyboard::SetKeyboardRequestCallback(nullptr);
+        Frontend::RegisterDefaultApplets(Core::System::GetInstance());
+        s_apple_keyboard.reset();
+        LOG_INFO(Frontend, "Apple keyboard unregistered, using default");
+    }
+}
+
+void retro_azahar_keyboard_input(const char* text, int button) {
+    if (SoftwareKeyboard::AppleKeyboard::s_current_instance) {
+        std::string text_str = text ? text : "";
+        SoftwareKeyboard::AppleKeyboard::s_current_instance->SubmitInput(text_str, static_cast<u8>(button));
+    }
+}
+
+namespace {
+
+static_assert(static_cast<u32>(Service::AM::InstallStatus::Success) ==
+              static_cast<u32>(RETRO_AZAHAR_INSTALL_SUCCESS));
+static_assert(static_cast<u32>(Service::AM::InstallStatus::ErrorFailedToOpenFile) ==
+              static_cast<u32>(RETRO_AZAHAR_INSTALL_ERROR_FAILED_TO_OPEN_FILE));
+static_assert(static_cast<u32>(Service::AM::InstallStatus::ErrorFileNotFound) ==
+              static_cast<u32>(RETRO_AZAHAR_INSTALL_ERROR_FILE_NOT_FOUND));
+static_assert(static_cast<u32>(Service::AM::InstallStatus::ErrorAborted) ==
+              static_cast<u32>(RETRO_AZAHAR_INSTALL_ERROR_ABORTED));
+static_assert(static_cast<u32>(Service::AM::InstallStatus::ErrorInvalid) ==
+              static_cast<u32>(RETRO_AZAHAR_INSTALL_ERROR_INVALID));
+static_assert(static_cast<u32>(Service::AM::InstallStatus::ErrorEncrypted) ==
+              static_cast<u32>(RETRO_AZAHAR_INSTALL_ERROR_ENCRYPTED));
+static_assert(static_cast<u32>(Service::AM::InstallStatus::ErrorCannotCheckBundle) ==
+              static_cast<u32>(RETRO_AZAHAR_INSTALL_ERROR_CANNOT_CHECK_BUNDLE));
+
+// Parent of sdmc/ and nand/. Empty means "use the core default".
+std::string g_azahar_user_path;
+
+std::string NormalizeUserPath(const char* path) {
+    if (!path || !path[0]) {
+        return {};
+    }
+    std::string user_path(path);
+    if (user_path.back() != '/') {
+        user_path.push_back('/');
+    }
+    return user_path;
+}
+
+// Offline helpers (import, path lookup) run with no game loaded, so the libretro
+// save dir has not been applied yet. Skip while powered on: gameplay already
+// pointed NAND/SDMC at the frontend save directory, and rewriting those strings
+// would race the running core.
+void ApplyAzaharUserPath() {
+    if (g_azahar_user_path.empty() || Core::System::GetInstance().IsPoweredOn()) {
+        return;
+    }
+
+    FileUtil::SetUserPath(g_azahar_user_path);
+    const std::string sdmc = g_azahar_user_path + SDMC_DIR;
+    const std::string nand = g_azahar_user_path + NAND_DIR;
+    // CreateFullPath only creates components that are followed by a separator.
+    FileUtil::CreateFullPath(sdmc + DIR_SEP);
+    FileUtil::CreateFullPath(nand + DIR_SEP);
+    FileUtil::UpdateUserPath(FileUtil::UserPath::UserDir, g_azahar_user_path);
+    FileUtil::UpdateUserPath(FileUtil::UserPath::SDMCDir, sdmc);
+    FileUtil::UpdateUserPath(FileUtil::UserPath::NANDDir, nand);
+}
+
+Service::FS::MediaType MediaTypeForSdmc(bool is_sdmc) {
+    return is_sdmc ? Service::FS::MediaType::SDMC : Service::FS::MediaType::NAND;
+}
+
+const char* RetainPath(std::string& slot, std::string path) {
+    slot = std::move(path);
+    return slot.empty() ? nullptr : slot.c_str();
+}
+
+std::string TitleContentPath(u64 identifier, bool is_sdmc) {
+    if (identifier == 0) {
+        return {};
+    }
+    return Service::AM::GetTitleContentPath(MediaTypeForSdmc(is_sdmc), identifier, 0, false,
+                                           false);
+}
+
+std::string TitleDirectoryPath(u64 identifier, bool is_sdmc) {
+    if (identifier == 0) {
+        return {};
+    }
+    return Service::AM::GetTitlePath(MediaTypeForSdmc(is_sdmc), identifier);
+}
+
+u64 CIAIdentifierAt(const char* path) {
+    if (!path || !path[0] || !FileUtil::Exists(path)) {
+        return 0;
+    }
+
+    FileUtil::IOFile file(path, "rb");
+    FileSys::CIAContainer container;
+    if (container.Load(&file) != Loader::ResultStatus::Success) {
+        return 0;
+    }
+    return container.GetTitleMetadata().GetTitleID();
+}
+
+const char* RegionName(Loader::SMDH::GameRegion region) {
+    switch (region) {
+    case Loader::SMDH::GameRegion::Japan:
+        return "Japan";
+    case Loader::SMDH::GameRegion::NorthAmerica:
+        return "North America";
+    case Loader::SMDH::GameRegion::Europe:
+        return "Europe";
+    case Loader::SMDH::GameRegion::Australia:
+        return "Australia";
+    case Loader::SMDH::GameRegion::China:
+        return "China";
+    case Loader::SMDH::GameRegion::Korea:
+        return "Korea";
+    case Loader::SMDH::GameRegion::Taiwan:
+        return "Taiwan";
+    default:
+        return "Invalid region";
+    }
+}
+
+std::string RegionsFromSMDH(const std::vector<u8>& smdh_data) {
+    if (!Loader::IsValidSMDH(smdh_data)) {
+        return "Invalid region";
+    }
+
+    Loader::SMDH smdh{};
+    std::memcpy(&smdh, smdh_data.data(), sizeof(Loader::SMDH));
+
+    // GetRegions emits Japan..Taiwan in that order, matching Citra's region string.
+    const std::vector<Loader::SMDH::GameRegion> regions = smdh.GetRegions();
+    if (regions.empty()) {
+        return "Invalid region";
+    }
+    if (regions.size() == 7) {
+        return "Region free";
+    }
+
+    std::string result = RegionName(regions.front());
+    for (auto region = ++regions.begin(); region != regions.end(); ++region) {
+        result += ", ";
+        result += RegionName(*region);
+    }
+    return result;
+}
+
+std::string LongTitleFromSMDH(const std::vector<u8>& smdh_data) {
+    if (!Loader::IsValidSMDH(smdh_data)) {
+        return {};
+    }
+
+    Loader::SMDH smdh{};
+    std::memcpy(&smdh, smdh_data.data(), sizeof(Loader::SMDH));
+    const auto& long_title =
+        smdh.titles[static_cast<std::size_t>(Loader::SMDH::TitleLanguage::English)].long_title;
+    const auto end = std::find(long_title.begin(), long_title.end(), u'\0');
+    return Common::UTF16ToUTF8(std::u16string(long_title.begin(), end));
+}
+
+} // namespace
+
+void retro_azahar_set_user_path(const char* path) {
+    g_azahar_user_path = NormalizeUserPath(path);
+    ApplyAzaharUserPath();
+}
+
+retro_azahar_install_status retro_azahar_install_cia(const char* path) {
+    ApplyAzaharUserPath();
+    if (!path || !path[0]) {
+        return RETRO_AZAHAR_INSTALL_ERROR_FILE_NOT_FOUND;
+    }
+
+    const auto status =
+        Service::AM::InstallCIA(path, [](std::size_t total_bytes_read, std::size_t file_size) {});
+    return static_cast<retro_azahar_install_status>(static_cast<u32>(status));
+}
+
+const char* retro_azahar_get_title_content_path(uint64_t identifier, bool is_sdmc) {
+    ApplyAzaharUserPath();
+    static std::string storage;
+    return RetainPath(storage, TitleContentPath(identifier, is_sdmc));
+}
+
+const char* retro_azahar_get_title_path(uint64_t identifier, bool is_sdmc) {
+    ApplyAzaharUserPath();
+    static std::string storage;
+    return RetainPath(storage, TitleDirectoryPath(identifier, is_sdmc));
+}
+
+void retro_azahar_get_cia_info(const char* path, bool is_sdmc, uint64_t* out_identifier,
+                               const char** out_content_path, const char** out_title_path) {
+    ApplyAzaharUserPath();
+    static std::string content_storage;
+    static std::string title_storage;
+
+    const u64 identifier = CIAIdentifierAt(path);
+    if (out_identifier) {
+        *out_identifier = identifier;
+    }
+    if (out_content_path) {
+        *out_content_path = RetainPath(content_storage, TitleContentPath(identifier, is_sdmc));
+    }
+    if (out_title_path) {
+        *out_title_path = RetainPath(title_storage, TitleDirectoryPath(identifier, is_sdmc));
+    }
+}
+
+bool retro_azahar_get_game_info(const char* path, uint64_t* out_identifier, const char** out_regions,
+                                const char** out_title) {
+    ApplyAzaharUserPath();
+    static std::string regions_storage;
+    static std::string title_storage;
+    regions_storage.clear();
+    title_storage.clear();
+
+    if (out_identifier) {
+        *out_identifier = 0;
+    }
+    if (out_regions) {
+        *out_regions = nullptr;
+    }
+    if (out_title) {
+        *out_title = nullptr;
+    }
+
+    if (!path || !path[0]) {
+        return false;
+    }
+
+    const auto loader = Loader::GetLoader(path);
+    if (!loader) {
+        return false;
+    }
+
+    u64 program_id = 0;
+    loader->ReadProgramId(program_id);
+    if (out_identifier) {
+        *out_identifier = program_id;
+    }
+
+    // Prefer the installed update icon, matching Citra's information lookup.
+    std::vector<u8> smdh;
+    loader->ReadIcon(smdh, true);
+    regions_storage = RegionsFromSMDH(smdh);
+    title_storage = LongTitleFromSMDH(smdh);
+    if (out_regions) {
+        *out_regions = regions_storage.c_str();
+    }
+    if (out_title) {
+        *out_title = title_storage.c_str();
+    }
+    return true;
+}

@@ -1,0 +1,60 @@
+name: ios-core
+
+# Builds only the iOS libretro core and packs it as the framework used by Manic EMU.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["feature/libretro-room-client"]
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    runs-on: macos-26
+    env:
+      BUILD_DIR: build/ios-arm64
+      FRAMEWORK: azahar.libretro.framework
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Configure
+        run: >
+          cmake . -B $BUILD_DIR
+          -DENABLE_LIBRETRO=ON
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_SYSTEM_NAME=iOS
+          -DIOS=ON
+          -DCMAKE_C_FLAGS=-DIOS
+          -DCMAKE_CXX_FLAGS=-DIOS
+          -DCMAKE_OSX_ARCHITECTURES=arm64
+          -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
+          -DCMAKE_POSITION_INDEPENDENT_CODE=ON
+          -DCITRA_USE_PRECOMPILED_HEADERS=OFF
+          -DCITRA_WARNINGS_AS_ERRORS=OFF
+          -DENABLE_OPT=OFF
+      - name: Build
+        run: cmake --build $BUILD_DIR --target azahar_libretro --config Release -j $(sysctl -n hw.ncpu)
+      - name: Package framework
+        run: |
+          mkdir -p "out/$FRAMEWORK"
+          cp $BUILD_DIR/bin/Release/azahar_libretro.dylib "out/$FRAMEWORK/azahar.libretro"
+          strip -x "out/$FRAMEWORK/azahar.libretro"
+          install_name_tool -id "@rpath/$FRAMEWORK/azahar.libretro" "out/$FRAMEWORK/azahar.libretro"
+          cp dist/ios/azahar.libretro.Info.plist "out/$FRAMEWORK/Info.plist"
+          codesign --force --sign - "out/$FRAMEWORK"
+      - name: Check exported functions
+        run: |
+          nm -gU "out/$FRAMEWORK/azahar.libretro" | awk '{print $3}' | sort > exported.txt
+          sort src/citra_libretro/libretro.osx.def | tr -d '\r' | grep . > expected.txt
+          missing=$(comm -13 exported.txt expected.txt)
+          if [ -n "$missing" ]; then echo "Missing exports:"; echo "$missing"; exit 1; fi
+          otool -L "out/$FRAMEWORK/azahar.libretro"
+      - name: Zip
+        run: cd out && zip -qry azahar.libretro.framework.zip "$FRAMEWORK"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: azahar-libretro-ios-framework
+          path: out/azahar.libretro.framework.zip
+          if-no-files-found: error

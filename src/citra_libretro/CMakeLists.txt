@@ -9,14 +9,22 @@ add_library(azahar_libretro_common OBJECT
         input/input_factory.h
         input/mouse_tracker.cpp
         input/mouse_tracker.h
+        camera/libretro_camera.cpp
+        camera/libretro_camera.h
+        camera/libretro_camera_factory.cpp
+        camera/libretro_camera_factory.h
+        applets/swkbd_apple.cpp
+        applets/swkbd_apple.h
         $<$<BOOL:${ENABLE_VULKAN}>: libretro_vk.cpp libretro_vk.h>
         environment.cpp
         environment.h
         core_settings.cpp
-        core_settings.h)
+        core_settings.h
+        room_client.cpp
+        room_client.h)
 
 target_compile_definitions(azahar_libretro_common PRIVATE HAVE_LIBRETRO)
-target_link_libraries(azahar_libretro_common PRIVATE citra_common citra_core video_core libretro tsl::robin_map)
+target_link_libraries(azahar_libretro_common PRIVATE citra_common citra_core network video_core libretro tsl::robin_map)
 if(ENABLE_OPENGL)
     target_link_libraries(azahar_libretro_common PRIVATE glad)
 endif()
@@ -27,6 +35,7 @@ endif()
 add_library(azahar_libretro SHARED
         citra_libretro.cpp
         citra_libretro.h
+        libretro_azahar.h
         $<TARGET_OBJECTS:azahar_libretro_common>)
 
 create_target_directory_groups(azahar_libretro)
@@ -47,7 +56,7 @@ target_compile_definitions(video_core PRIVATE HAVE_LIBRETRO)
 target_compile_definitions(audio_core PRIVATE HAVE_LIBRETRO)
 target_compile_definitions(input_common PRIVATE HAVE_LIBRETRO)
 
-target_link_libraries(azahar_libretro PRIVATE citra_common citra_core)
+target_link_libraries(azahar_libretro PRIVATE citra_common citra_core network)
 target_link_libraries(azahar_libretro PRIVATE Boost::boost dds-ktx libretro tsl::robin_map)
 if(ENABLE_VULKAN)
   target_link_libraries(azahar_libretro PRIVATE sirit vulkan-headers vma)
@@ -86,7 +95,16 @@ endif()
 if(IOS)
   target_compile_definitions(azahar_libretro_common PRIVATE IOS)
   target_compile_definitions(azahar_libretro PRIVATE IOS)
-  target_link_libraries(azahar_libretro PRIVATE "-framework CoreFoundation" "-framework Foundation")
+  # The tvOS SDK has no IOKit. iOS keeps the link used by the JIT probe.
+  if(CMAKE_SYSTEM_NAME STREQUAL "tvOS" OR TVOS)
+    target_link_libraries(azahar_libretro PRIVATE "-framework CoreFoundation" "-framework Foundation")
+  else()
+    target_link_libraries(azahar_libretro PRIVATE "-framework CoreFoundation" "-framework Foundation" "-framework IOKit")
+  endif()
+endif()
+
+if (SSE42_COMPILE_OPTION)
+  target_compile_definitions(azahar_libretro PRIVATE CITRA_HAS_SSE42)
 endif()
 
 if (CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR

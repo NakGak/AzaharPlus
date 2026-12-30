@@ -4,6 +4,11 @@
 
 #include <csignal>
 #include <cstring>
+#include <limits>
+#include <new>
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
 #include <dynarmic/interface/A32/a32.h>
 #include <dynarmic/interface/optimization_flags.h>
 #include "common/assert.h"
@@ -345,10 +350,38 @@ void ARM_Dynarmic::SetPageTable(const std::shared_ptr<Memory::PageTable>& page_t
         return;
     }
 
-    auto new_jit = MakeJit();
-    jit = new_jit.get();
-    LoadContext(ctx);
-    jits.emplace(current_page_table, std::move(new_jit));
+    // On iOS every Jit takes its code cache from one arena shared by the whole process, so keeping
+    // one per page table would exhaust it. Keep a small cache there and drop the rest.
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    constexpr std::size_t kMaxJitsPerCore = 2;
+#else
+    constexpr std::size_t kMaxJitsPerCore = std::numeric_limits<std::size_t>::max();
+#endif
+    while (jits.size() >= kMaxJitsPerCore) {
+        auto victim = jits.begin();
+        if (jit && victim->second.get() == jit) {
+            ++victim;
+        }
+        if (victim == jits.end()) {
+            break;
+        }
+        jits.erase(victim);
+    }
+
+    auto emplace_new = [this, &ctx]() {
+        auto new_jit = MakeJit();
+        jit = new_jit.get();
+        LoadContext(ctx);
+        jits.emplace(current_page_table, std::move(new_jit));
+    };
+
+    try {
+        emplace_new();
+    } catch (const std::bad_alloc&) {
+        jits.clear();
+        jit = nullptr;
+        emplace_new();
+    }
 }
 
 void ARM_Dynarmic::ServeBreak([[maybe_unused]] int signal) {
@@ -369,6 +402,10 @@ std::unique_ptr<Dynarmic::A32::Jit> ARM_Dynarmic::MakeJit() {
     // Multi-process state
     config.processor_id = GetID();
     config.global_monitor = &exclusive_monitor.monitor;
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    // The JIT arena is shared by all cores and the shaders, see oaknut/code_block.hpp.
+    config.code_cache_size = 16 * 1024 * 1024;
+#endif
 
     return std::make_unique<Dynarmic::A32::Jit>(config);
 }
