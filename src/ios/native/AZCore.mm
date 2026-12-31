@@ -116,11 +116,15 @@ void SetUpInput() {
 
 // Window
 
+/// MoltenVK is linked into the app, so the app itself is the driver library.
+std::shared_ptr<Common::DynamicLibrary> OpenMoltenVK() {
+    return std::make_shared<Common::DynamicLibrary>(dlopen(nullptr, RTLD_LAZY));
+}
+
 class MetalContext final : public Frontend::GraphicsContext {
 public:
     std::shared_ptr<Common::DynamicLibrary> GetDriverLibrary() override {
-        // MoltenVK is linked into the app, so the app itself is the driver library.
-        return std::make_shared<Common::DynamicLibrary>(dlopen(nullptr, RTLD_LAZY));
+        return OpenMoltenVK();
     }
 };
 
@@ -135,6 +139,11 @@ public:
 
     void Resize(unsigned width, unsigned height) {
         UpdateCurrentFramebufferLayout(width, height, false);
+    }
+
+    /// The renderer asks the window itself, not a shared context.
+    std::shared_ptr<Common::DynamicLibrary> GetDriverLibrary() override {
+        return OpenMoltenVK();
     }
 
     void PollEvents() override {}
