@@ -35,13 +35,15 @@ set_source_files_properties("${SWIFT_OBJECT}" PROPERTIES EXTERNAL_OBJECT TRUE GE
 add_executable(crossplay
     native/AZCore.h
     native/AZCore.mm
+    native/crash_log.h
+    native/crash_log.mm
     native/moltenvk_link.c
     ${PROJECT_SOURCE_DIR}/src/citra_libretro/room_client.cpp
     ${PROJECT_SOURCE_DIR}/src/citra_libretro/room_client.h
     "${SWIFT_OBJECT}"
 )
 set_target_properties(crossplay PROPERTIES OUTPUT_NAME Crossplay)
-set_source_files_properties(native/AZCore.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+set_source_files_properties(native/AZCore.mm native/crash_log.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 
 target_link_libraries(crossplay PRIVATE
     citra_common citra_core input_common network audio_core video_core

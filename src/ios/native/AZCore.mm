@@ -8,12 +8,14 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
-#include <thread>
 #include <dlfcn.h>
+#include <pthread.h>
 #include <fmt/format.h>
 
 #include "citra_libretro/room_client.h"
@@ -35,6 +37,7 @@
 #include "core/loader/loader.h"
 #include "core/loader/smdh.h"
 #include "core/savestate.h"
+#include "ios/native/crash_log.h"
 #include "network/network.h"
 #include "video_core/gpu.h"
 #include "video_core/renderer_base.h"
@@ -147,7 +150,43 @@ private:
 
 // Emulation thread
 
-std::thread emulation_thread;
+/// A thread with as much stack as the main thread of a desktop system. The 512 KiB of std::thread are
+/// little for the shader compilers, which are recursive.
+class BigStackThread {
+public:
+    void Start(std::function<void()> function) {
+        pthread_attr_t attributes;
+        pthread_attr_init(&attributes);
+        pthread_attr_setstacksize(&attributes, 8 * 1024 * 1024);
+        auto* argument = new std::function<void()>(std::move(function));
+        started = pthread_create(
+                      &thread, &attributes,
+                      [](void* data) -> void* {
+                          const std::unique_ptr<std::function<void()>> run{
+                              static_cast<std::function<void()>*>(data)};
+                          (*run)();
+                          return nullptr;
+                      },
+                      argument) == 0;
+        pthread_attr_destroy(&attributes);
+        if (!started) {
+            delete argument;
+        }
+    }
+
+    void Join() {
+        if (started) {
+            pthread_join(thread, nullptr);
+            started = false;
+        }
+    }
+
+private:
+    pthread_t thread{};
+    bool started = false;
+};
+
+BigStackThread emulation_thread;
 std::atomic<bool> stop_requested{false};
 std::atomic<bool> pause_requested{false};
 std::mutex pause_mutex;
@@ -291,7 +330,7 @@ NSString* DescribeResult(Core::System::ResultStatus result, const std::string& d
     }
 }
 
-NSString* RunGame(const std::string& path) {
+NSString* RunGameUnguarded(const std::string& path) {
     using Status = Core::System::ResultStatus;
     auto& system = Core::System::GetInstance();
 
@@ -306,7 +345,9 @@ NSString* RunGame(const std::string& path) {
     Frontend::RegisterDefaultApplets(system);
     system.RegisterSoftwareKeyboard(keyboard);
 
+    LOG_INFO(Frontend, "Loading the game");
     const Status load_result = system.Load(*window, path);
+    LOG_INFO(Frontend, "Loading ended with {}", static_cast<u32>(load_result));
     if (load_result != Status::Success) {
         return DescribeResult(load_result, system.GetStatusDetails());
     }
@@ -319,8 +360,15 @@ NSString* RunGame(const std::string& path) {
     system.GPU().ApplyPerProgramSettings(program_id);
     system.GPU().Renderer().Rasterizer()->LoadDefaultDiskResources(stop_requested, nullptr);
     system.RegisterCoreLoopThreadId();
+    LOG_INFO(Frontend, "Running the game");
 
+    const auto start = std::chrono::steady_clock::now();
     while (!stop_requested) {
+        // Writing every line at once is slow, but keeps the last ones if the game crashes early.
+        if (Settings::values.instant_debug_log.GetValue() &&
+            std::chrono::steady_clock::now() - start > std::chrono::seconds{20}) {
+            Settings::values.instant_debug_log = false;
+        }
         if (pause_requested) {
             const float volume = Settings::values.volume.GetValue();
             Settings::values.volume = 0.0f;
@@ -345,6 +393,19 @@ NSString* RunGame(const std::string& path) {
         return DescribeResult(result, system.GetStatusDetails());
     }
     return nil;
+}
+
+NSString* RunGame(const std::string& path) {
+    Settings::values.instant_debug_log = true;
+    SCOPE_EXIT({ Settings::values.instant_debug_log = false; });
+    try {
+        return RunGameUnguarded(path);
+    } catch (const std::exception& e) {
+        LOG_CRITICAL(Frontend, "The game stopped with an exception: {}", e.what());
+        Core::System::GetInstance().Shutdown();
+        return [NSString stringWithFormat:Text(@"The game stopped: %@", @"게임이 멈췄습니다: %@"),
+                                          ToNSString(e.what())];
+    }
 }
 
 LibRetro::Room::Config ToConfig(AZRoomConfig* config) {
@@ -381,7 +442,7 @@ LibRetro::Room::Config ToConfig(AZRoomConfig* config) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         use_korean = korean;
-        setenv("MVK_CONFIG_LOG_LEVEL", "1", 1);
+        setenv("MVK_CONFIG_LOG_LEVEL", "3", 1);
 
         std::string path = ToString(directory);
         if (!path.ends_with('/')) {
@@ -391,6 +452,7 @@ LibRetro::Room::Config ToConfig(AZRoomConfig* config) {
         FileUtil::SetUserPath(path);
         Common::Log::Initialize();
         Common::Log::Start();
+        CrashLog::Install(FileUtil::GetUserPath(FileUtil::UserPath::LogDir));
 
         for (const auto& service_module : Service::service_module_map) {
             Settings::values.lle_modules.emplace(service_module.name, false);
@@ -478,8 +540,9 @@ LibRetro::Room::Config ToConfig(AZRoomConfig* config) {
                                                  static_cast<unsigned>(height));
     }
 
-    emulation_thread = std::thread([rom = ToString(path), stopped] {
+    emulation_thread.Start([rom = ToString(path), stopped] {
         pthread_setname_np("Emulation");
+        CrashLog::SetUpThread();
         pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
         @autoreleasepool {
             NSString* error = RunGame(rom);
@@ -520,9 +583,7 @@ LibRetro::Room::Config ToConfig(AZRoomConfig* config) {
     }
     pause_changed.notify_all();
     keyboard->Cancel();
-    if (emulation_thread.joinable()) {
-        emulation_thread.join();
-    }
+    emulation_thread.Join();
     for (auto& state : button_states) {
         state = false;
     }

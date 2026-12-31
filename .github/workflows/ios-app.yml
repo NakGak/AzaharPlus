@@ -76,7 +76,7 @@ jobs:
           binary=$(find $BUILD_DIR -type f -name Crossplay -perm +111 | head -1)
           cp "$binary" $app/Crossplay
           nm -gU $app/Crossplay | grep -q _vkGetInstanceProcAddr
-          strip -x $app/Crossplay
+          # Not stripped, so that crash logs contain the names of functions.
           cp src/ios/app/Info.plist $app/
           cp -R src/ios/app/ko.lproj src/ios/app/en.lproj $app/
           codesign --force --sign - $app
