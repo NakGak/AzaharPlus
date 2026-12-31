@@ -418,7 +418,7 @@ LibRetro::Room::Config ToConfig(AZRoomConfig* config) {
     info.publisher = @"";
 
     std::vector<u8> data;
-    if (loader->ReadIcon(data) == Loader::ResultStatus::Success && Loader::IsValidSMDH(data)) {
+    if (loader->ReadIcon(data, true) == Loader::ResultStatus::Success && Loader::IsValidSMDH(data)) {
         Loader::SMDH smdh{};
         std::memcpy(&smdh, data.data(), sizeof(smdh));
         const auto language = use_korean ? Loader::SMDH::TitleLanguage::Korean
