@@ -27,6 +27,7 @@
 #include "country_list.app.romfs.h"
 #include "mii.app.romfs.h"
 #include "shared_font.app.romfs.h"
+#include "shared_font_kor.app.romfs.h"
 
 SERIALIZE_EXPORT_IMPL(FileSys::NCCHArchive)
 SERIALIZE_EXPORT_IMPL(FileSys::NCCHFile)
@@ -190,8 +191,14 @@ ResultVal<std::unique_ptr<FileBackend>> NCCHArchive::OpenFile(const Path& path, 
                     "Shared Font file missing. Loading open source replacement from memory");
                 archive_data =
                     std::vector<u8>(std::begin(SHARED_FONT_DATA), std::end(SHARED_FONT_DATA));
-            } else if (low == shared_font_CHN || low == shared_font_KOR || low == shared_font_TWN) {
-                LOG_ERROR(Service_FS, "CHN/KOR/TWN shared font file missing. Loading open source "
+            } else if (low == shared_font_KOR) {
+                LOG_WARNING(
+                    Service_FS,
+                    "KOR shared font file missing. Loading open source replacement from memory");
+                archive_data = std::vector<u8>(std::begin(SHARED_FONT_KOR_DATA),
+                                               std::end(SHARED_FONT_KOR_DATA));
+            } else if (low == shared_font_CHN || low == shared_font_TWN) {
+                LOG_ERROR(Service_FS, "CHN/TWN shared font file missing. Loading open source "
                                       "replacement, but text will not display properly");
                 archive_data =
                     std::vector<u8>(std::begin(SHARED_FONT_DATA), std::end(SHARED_FONT_DATA));

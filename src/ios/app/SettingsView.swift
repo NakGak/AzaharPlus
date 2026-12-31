@@ -58,7 +58,10 @@ struct SettingsView: View {
             } header: {
                 Text("About")
             } footer: {
-                Text("Based on Azahar and AzaharPlus, licensed under the GPL. Not affiliated with Nintendo.")
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Based on Azahar and AzaharPlus, licensed under the GPL. Not affiliated with Nintendo.")
+                    Text("The Korean system font contains glyphs of Noto Sans KR, licensed under the SIL Open Font License.")
+                }
             }
         }
         .navigationTitle("Settings")

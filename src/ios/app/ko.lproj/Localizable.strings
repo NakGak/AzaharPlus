@@ -85,3 +85,4 @@
 "Installed." = "설치했습니다.";
 "A game with this file name was already added." = "같은 이름의 게임이 이미 있습니다.";
 "There is not enough free space." = "저장 공간이 부족합니다.";
+"The Korean system font contains glyphs of Noto Sans KR, licensed under the SIL Open Font License." = "한국어 시스템 글꼴에는 SIL Open Font License로 공개된 Noto Sans KR의 글자가 들어 있습니다.";
