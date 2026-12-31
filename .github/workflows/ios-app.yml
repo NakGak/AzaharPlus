@@ -78,7 +78,7 @@ jobs:
           nm -gU $app/NakGakEMU | grep -q _vkGetInstanceProcAddr
           # Not stripped, so that crash logs contain the names of functions.
           cp src/ios/app/Info.plist $app/
-          cp externals/open_source_archives/NotoSansKR-OFL.txt $app/
+          cp LICENSE.txt THIRD-PARTY-LICENSES.md $app/
           cp src/ios/icons/*.png $app/
           cp -R src/ios/app/ko.lproj src/ios/app/en.lproj $app/
           codesign --force --sign - $app

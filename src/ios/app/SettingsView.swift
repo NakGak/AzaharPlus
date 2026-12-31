@@ -81,11 +81,13 @@ struct SettingsView: View {
             }
             Section {
                 LabeledContent("App by") { Text(verbatim: "낙각 (NakGak)") }
+                NavigationLink("Open source licenses") { LicensesView() }
                 Link("Source code", destination: URL(string: "https://github.com/NakGak/AzaharPlus")!)
             } header: {
                 Text("About")
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
+                    Text("Made through vibe coding with Claude.")
                     Text("Based on Azahar and AzaharPlus, licensed under the GPL. Not affiliated with Nintendo.")
                     Text("The Korean system font contains glyphs of Noto Sans KR, licensed under the SIL Open Font License.")
                 }
@@ -94,4 +96,35 @@ struct SettingsView: View {
         .navigationTitle("Settings")
         .onDisappear { model.core.applySettings() }
     }
+}
+
+private struct LicensesView: View {
+    var body: some View {
+        List {
+            NavigationLink("Libraries and fonts") {
+                LicenseText(file: "THIRD-PARTY-LICENSES.md").navigationTitle("Libraries and fonts")
+            }
+            NavigationLink { LicenseText(file: "LICENSE.txt").navigationTitle(Text(verbatim: "GPL 3")) } label: {
+                Text(verbatim: "GNU General Public License 3")
+            }
+        }
+        .navigationTitle("Open source licenses")
+    }
+}
+
+/// A text view, because Text is too slow for several thousand lines.
+private struct LicenseText: UIViewRepresentable {
+    let file: String
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.isEditable = false
+        view.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        view.textColor = .label
+        view.text = Bundle.main.url(forResource: file, withExtension: nil)
+            .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? file
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {}
 }

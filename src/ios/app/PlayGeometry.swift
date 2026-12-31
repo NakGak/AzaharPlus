@@ -118,7 +118,7 @@ struct PlayGeometry {
         }
         defaults = [.left: position(center, 17), .circlePad: position(center, 98),
                     .cross: position(center, 218), .right: position(right, 17),
-                    .face: position(right, 119), .system: position(right, 221)]
+                    .face: position(right, 119), .system: position(min(right, size.width - 78 * scale - 10), 221)]
     }
 
     /// For the narrow space below the screens of a phone.

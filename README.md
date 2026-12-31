@@ -1,3 +1,13 @@
+# NakGak EMU
+
+This fork adds **NakGak EMU**, an iPhone and iPad app that joins the same multiplayer rooms as AzaharPlus on Windows and Android. It was made by NakGak through vibe coding with Claude.
+
+아이폰·아이패드용 앱 **NakGak EMU**의 소개와 설치 방법은 **[NAKGAK-EMU.md](NAKGAK-EMU.md)**, 전체 라이선스는 **[THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md)** 에 있습니다.
+
+---
+
+# AzaharPlus
+
 <b>AzaharPlus</b> is a fork of the Azahar 3DS emulator with extra features.
 
 Each version is the same as the corresponding version of Azahar exept for this:

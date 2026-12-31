@@ -106,6 +106,9 @@
 "Show what limits the speed" = "자세한 성능 표시";
 "To move the buttons, choose Arrange buttons in the menu of a running game." = "버튼을 옮기려면 게임 중 메뉴에서 버튼 배치를 누르세요.";
 "App by" = "만든 사람";
+"Made through vibe coding with Claude." = "Claude와 바이브 코딩으로 만들었습니다.";
+"Open source licenses" = "오픈소스 라이선스";
+"Libraries and fonts" = "라이브러리와 글꼴";
 "Low Power Mode is on" = "저전력 모드가 켜져 있음";
 "Max" = "최대";
 "Show the current speed" = "현재 속도 표시";

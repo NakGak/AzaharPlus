@@ -33,7 +33,7 @@ jobs:
             -target "$(uname -m)-apple-ios16.0-simulator" -module-name Crossplay \
             -o NakGakEMU.app/NakGakEMU $(ls src/ios/app/*.swift | grep -v NativeCore) 2>&1 | tee shots/build.log
           cp src/ios/app/Info.plist NakGakEMU.app/
-          cp src/ios/icons/*.png NakGakEMU.app/
+          cp src/ios/icons/*.png LICENSE.txt THIRD-PARTY-LICENSES.md NakGakEMU.app/
           cp -R src/ios/app/ko.lproj src/ios/app/en.lproj NakGakEMU.app/
           codesign --force --sign - NakGakEMU.app
       - name: Take screenshots
@@ -55,11 +55,12 @@ jobs:
             xcrun simctl terminate "$device" io.github.nakgak.crossplay 2>/dev/null || true
             xcrun simctl launch "$device" io.github.nakgak.crossplay "$@" \
               -AppleLanguages "(ko)" -AppleLocale ko_KR
-            # Slow machines may still show the empty launch screen, which compresses very well.
-            for attempt in 1 2 3 4 5 6; do
-              sleep 6
+            # The game screen opens on top of the library, which takes a while on slow machines.
+            sleep 12
+            for attempt in 1 2 3; do
+              sleep 5
               xcrun simctl io "$device" screenshot "shots/$name.png"
-              [ "$(stat -f %z "shots/$name.png")" -gt 60000 ] && break
+              [ "$(stat -f %z "shots/$name.png")" -gt 90000 ] && break
             done
           }
           take library -screen library
