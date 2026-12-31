@@ -9,6 +9,7 @@
 #include "common/file_util.h"
 #include "core/file_sys/cia_container.h"
 #include "core/file_sys/title_metadata.h"
+#include "core/hle/service/fs/archive.h"
 #include "core/loader/loader.h"
 
 namespace Titles {
