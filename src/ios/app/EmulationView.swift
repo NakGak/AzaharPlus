@@ -12,27 +12,68 @@ struct EmulationView: View {
     @State private var showingRoom = false
     @AppStorage("speed") private var speed = 100
     @AppStorage("showSpeed") private var showSpeed = true
+    @AppStorage("showDetails") private var showDetails = false
+    @AppStorage("landscapeLayout") private var landscapeLayout = ScreenLayout.sideBySide.rawValue
+    @StateObject private var positions = PadPositions()
+    @State private var selected = PadGroup.face
+    @State private var pinchStart: CGFloat?
     @State private var enteredText = ""
     @State private var textError: String?
 
     var body: some View {
+        #if PREVIEW
+        // The simulator can't be turned from the command line.
+        if UserDefaults.standard.bool(forKey: "landscape") {
+            GeometryReader { geometry in
+                content.frame(width: geometry.size.height, height: geometry.size.width)
+                    .rotationEffect(.degrees(90))
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+            }
+            .background(Color.black.ignoresSafeArea())
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+
+    private var content: some View {
         GeometryReader { geometry in
-            let portrait = geometry.size.height > geometry.size.width
+            let play = PlayGeometry(size: geometry.size,
+                                    landscapeLayout: ScreenLayout(rawValue: landscapeLayout) ?? .sideBySide,
+                                    isPad: UIDevice.current.userInterfaceIdiom == .pad)
+            // The game view must stay the same one when the device is turned. A new one would start
+            // the game again.
             ZStack {
                 Color.black.ignoresSafeArea()
-                if portrait {
-                    VStack(spacing: 0) {
-                        // Both screens stacked: 400x240 above 320x240.
-                        surface.aspectRatio(400 / 480, contentMode: .fit)
-                            .frame(maxHeight: geometry.size.height * 0.56)
-                        TouchControls(core: model.core, portrait: true)
+                surface(play)
+                    .frame(width: play.surface.width, height: play.surface.height)
+                    .position(x: play.surface.midX, y: play.surface.midY)
+                if model.isEditingPad {
+                    Color.black.opacity(0.35).contentShape(Rectangle())
+                        .gesture(MagnificationGesture()
+                            .onChanged { value in
+                                let start = pinchStart ?? positions.scale(of: selected, in: play)
+                                pinchStart = start
+                                positions.set(selected, in: play, scale: start * value)
+                            }
+                            .onEnded { _ in
+                                pinchStart = nil
+                                positions.save()
+                            })
+                }
+                TouchControls(core: model.core, geometry: play, positions: positions,
+                              isEditing: model.isEditingPad, selected: $selected)
+                if model.isEditingPad {
+                    PadEditorPanel(geometry: play, positions: positions, selected: selected) {
+                        model.isEditingPad = false
                     }
+                    .position(x: play.surface.midX, y: play.surface.midY)
                 } else {
-                    surface.aspectRatio(400 / 480, contentMode: .fit)
-                    TouchControls(core: model.core, portrait: false)
+                    bar.position(play.barCenter)
                 }
             }
-            .overlay(alignment: .bottom) { bottomBar }
         }
         .persistentSystemOverlays(.hidden)
         .statusBarHidden()
@@ -56,10 +97,13 @@ struct EmulationView: View {
         } message: {
             Text(textError ?? "")
         }
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
+        .onAppear {
+            UIApplication.shared.isIdleTimerDisabled = true
+            model.isInactive = false
+        }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
         .onChange(of: speed) { _ in model.core.applySettings() }
-        .onChange(of: scenePhase) { phase in model.core.setPaused(phase != .active) }
+        .onChange(of: scenePhase) { phase in model.isInactive = phase != .active }
     }
 
     private var keyboardTitle: String {
@@ -81,29 +125,17 @@ struct EmulationView: View {
         }
     }
 
-    private var surface: some View {
-        GameSurface(game: game).overlay {
+    private func surface(_ play: PlayGeometry) -> some View {
+        GameSurface(game: game, layout: play.layout).overlay {
             #if PREVIEW
-            VStack(spacing: 0) {
-                Rectangle().fill(Color(white: 0.24)).overlay(Text("Top screen"))
-                    .aspectRatio(400 / 240, contentMode: .fit)
-                Rectangle().fill(Color(white: 0.17)).overlay(Text("Touch screen"))
-                    .aspectRatio(320 / 240, contentMode: .fit)
-            }
-            .foregroundStyle(.white)
-            .allowsHitTesting(false)
+            PreviewScreens(layout: play.layout)
             #endif
-        }
-        .overlay(alignment: .topLeading) {
-            if showSpeed, let performance = model.performance {
-                PerformanceLabel(performance: performance)
-            }
         }
     }
 
-    private var bottomBar: some View {
-        HStack(spacing: 20) {
-            PadKey(core: model.core, button: .select, label: "SELECT", width: 72, height: 30)
+    /// These stay in their place, so that they can't get lost.
+    private var bar: some View {
+        HStack(spacing: 18) {
             Button { showingRoom = true } label: {
                 Image(systemName: model.room.connected ? "person.2.fill" : "person.2")
                     .foregroundStyle(model.room.connected ? Color.green : Color.white)
@@ -124,10 +156,22 @@ struct EmulationView: View {
             }
             .disabled(model.room.connected)
             .accessibilityLabel("Speed")
-            PadKey(core: model.core, button: .start, label: "START", width: 72, height: 30)
+            if showSpeed, let performance = model.performance {
+                Text(verbatim: "\(performance.speed)%")
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(performance.lowPowerMode ? Color.yellow : Color.white.opacity(0.8))
+                    .frame(minWidth: 42)
+                    .accessibilityLabel("Current speed")
+            }
         }
         .font(.title3)
-        .padding(.bottom, 6)
+        .frame(height: 36)
+        .fixedSize()
+        .overlay(alignment: .top) {
+            if showSpeed, showDetails, let performance = model.performance {
+                PerformanceDetails(performance: performance).fixedSize().offset(y: -26)
+            }
+        }
     }
 }
 
@@ -135,11 +179,19 @@ struct EmulationView: View {
 private struct GameSurface: UIViewRepresentable {
     @EnvironmentObject private var model: AppModel
     let game: Game
+    let layout: ScreenLayout
 
     final class SurfaceView: UIView {
         override class var layerClass: AnyClass { CAMetalLayer.self }
         var core: EmulatorCore?
         var onFirstLayout: (() -> Void)?
+        var screenLayout: ScreenLayout? {
+            didSet {
+                if let screenLayout, screenLayout != oldValue {
+                    core?.setScreenLayout(screenLayout)
+                }
+            }
+        }
         private var trackedTouch: UITouch?
 
         override func layoutSubviews() {
@@ -183,6 +235,7 @@ private struct GameSurface: UIViewRepresentable {
     func makeUIView(context: Context) -> SurfaceView {
         let view = SurfaceView()
         view.core = model.core
+        view.screenLayout = layout
         view.onFirstLayout = { [weak view, model, game] in
             guard let view, let layer = view.layer as? CAMetalLayer else { return }
             if let error = model.core.start(game, on: layer, size: view.bounds.size,
@@ -196,23 +249,24 @@ private struct GameSurface: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ view: SurfaceView, context: Context) {}
+    func updateUIView(_ view: SurfaceView, context: Context) { view.screenLayout = layout }
 }
 
 struct GameMenuView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let game: Game
-    @State private var paused = false
     @State private var confirmingExit = false
     @AppStorage("speed") private var speed = 100
+    @AppStorage("showSpeed") private var showSpeed = true
+    @AppStorage("landscapeLayout") private var landscapeLayout = ScreenLayout.sideBySide.rawValue
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    Button { paused.toggle(); model.core.setPaused(paused) } label: {
-                        if paused {
+                    Button { model.isPaused.toggle() } label: {
+                        if model.isPaused {
                             Label("Resume", systemImage: "play")
                         } else {
                             Label("Pause", systemImage: "pause")
@@ -232,6 +286,7 @@ struct GameMenuView: View {
                     }
                     .pickerStyle(.segmented)
                     .disabled(model.room.connected)
+                    Toggle("Show the current speed", isOn: $showSpeed)
                 } header: {
                     Text("Speed")
                 } footer: {
@@ -240,6 +295,14 @@ struct GameMenuView: View {
                     }
                 }
                 Section {
+                    Picker(selection: $landscapeLayout) {
+                        ForEach(ScreenLayout.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
+                    } label: {
+                        Label("Screens in landscape", systemImage: "rectangle.split.2x1")
+                    }
+                    Button { dismiss(); model.isEditingPad = true } label: {
+                        Label("Arrange buttons", systemImage: "hand.draw")
+                    }
                     Button { model.core.swapScreens(); dismiss() } label: {
                         Label("Swap screens", systemImage: "arrow.up.arrow.down")
                     }
@@ -307,21 +370,16 @@ private struct StatesView: View {
     }
 }
 
-/// Shows the speed and what limits it.
-private struct PerformanceLabel: View {
+/// Shows what limits the speed.
+private struct PerformanceDetails: View {
     let performance: Performance
-
-    private var limit: String {
-        performance.limit == 0 ? String(localized: "Max") : "\(performance.limit)%"
-    }
 
     private func time(_ value: Double) -> String { String(format: "%.1f", value) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(verbatim: "\(performance.speed)% / \(limit) · \(performance.frameRate) FPS")
-            Text(verbatim: "C \(time(performance.processor)) · G \(time(performance.graphics))"
-                + " · D \(time(performance.display)) ms")
+        VStack(spacing: 0) {
+            Text(verbatim: "\(performance.frameRate) FPS · C \(time(performance.processor))"
+                + " · G \(time(performance.graphics)) · D \(time(performance.display)) ms")
             if performance.lowPowerMode {
                 Text("Low Power Mode is on").foregroundStyle(.yellow)
             }
@@ -329,9 +387,35 @@ private struct PerformanceLabel: View {
         .font(.caption2.monospacedDigit())
         .foregroundStyle(.white)
         .padding(.horizontal, 6)
-        .padding(.vertical, 2)
         .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
-        .padding(4)
         .allowsHitTesting(false)
     }
 }
+
+#if PREVIEW
+/// Stands in for the picture of the game.
+private struct PreviewScreens: View {
+    let layout: ScreenLayout
+
+    var body: some View {
+        GeometryReader { geometry in
+            let unit = geometry.size.width / (layout == .stacked ? 400 : layout == .sideBySide ? 720 : 588)
+            let small: CGFloat = layout == .largeTop ? 1.7 : 1
+            let alignment: Alignment = layout == .stacked ? .bottom : .bottomTrailing
+            ZStack {
+                screen("Top screen", 0.24, width: 400 * unit, height: 240 * unit)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                screen("Touch screen", 0.17, width: 320 * unit / small, height: 240 * unit / small)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+            }
+        }
+        .foregroundStyle(.white)
+        .allowsHitTesting(false)
+    }
+
+    private func screen(_ name: LocalizedStringKey, _ white: Double, width: CGFloat,
+                        height: CGFloat) -> some View {
+        Rectangle().fill(Color(white: white)).overlay(Text(name)).frame(width: width, height: height)
+    }
+}
+#endif

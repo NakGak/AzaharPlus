@@ -6,35 +6,108 @@ import SwiftUI
 
 struct TouchControls: View {
     let core: EmulatorCore
-    let portrait: Bool
+    let geometry: PlayGeometry
+    @ObservedObject var positions: PadPositions
+    /// The buttons can be moved instead of pressed.
+    let isEditing: Bool
+    @Binding var selected: PadGroup
     @AppStorage("padOpacity") private var opacity = 0.7
-    @AppStorage("padScale") private var scale = 1.0
+    @AppStorage("padScale") private var size = 1.0
+    @State private var dragStart: CGPoint?
 
     var body: some View {
-        VStack(spacing: portrait ? 10 : 0) {
-            HStack {
-                PadKey(core: core, button: .l, label: "L", width: 64, height: 34)
-                PadKey(core: core, button: .zl, label: "ZL", width: 48, height: 34)
-                Spacer()
-                PadKey(core: core, button: .zr, label: "ZR", width: 48, height: 34)
-                PadKey(core: core, button: .r, label: "R", width: 64, height: 34)
+        ZStack {
+            ForEach(PadGroup.allCases) { group in
+                let position = positions.position(of: group, in: geometry, size: size)
+                buttons(group, scale: position.scale)
+                    .allowsHitTesting(!isEditing)
+                    .overlay { if isEditing { editFrame(group, center: position.center) } }
+                    .position(position.center)
             }
-            Spacer(minLength: 0)
-            HStack(alignment: .center) {
-                VStack(spacing: 12) {
-                    CirclePad(core: core)
-                    Cross(core: core)
-                }
-                Spacer()
-                FaceButtons(core: core)
-            }
-            Spacer(minLength: 0)
         }
-        .scaleEffect(scale, anchor: .bottom)
-        .opacity(opacity)
-        .padding(.horizontal, 14)
-        .padding(.top, 8)
-        .padding(.bottom, 44)
+        .coordinateSpace(name: "play")
+        .opacity(isEditing ? 1 : opacity)
+    }
+
+    @ViewBuilder private func buttons(_ group: PadGroup, scale: CGFloat) -> some View {
+        switch group {
+        case .face: FaceButtons(core: core, scale: scale)
+        case .cross: Cross(core: core, size: 112 * scale)
+        case .circlePad: CirclePad(core: core, radius: 50 * scale)
+        case .left:
+            HStack(spacing: 8 * scale) {
+                PadKey(core: core, button: .l, label: "L", width: 64 * scale, height: 34 * scale)
+                PadKey(core: core, button: .zl, label: "ZL", width: 48 * scale, height: 34 * scale)
+            }
+        case .right:
+            HStack(spacing: 8 * scale) {
+                PadKey(core: core, button: .zr, label: "ZR", width: 48 * scale, height: 34 * scale)
+                PadKey(core: core, button: .r, label: "R", width: 64 * scale, height: 34 * scale)
+            }
+        case .system:
+            HStack(spacing: 12 * scale) {
+                PadKey(core: core, button: .select, label: "SELECT", width: 72 * scale, height: 30 * scale)
+                PadKey(core: core, button: .start, label: "START", width: 72 * scale, height: 30 * scale)
+            }
+        }
+    }
+
+    private func editFrame(_ group: PadGroup, center: CGPoint) -> some View {
+        let color = group == selected ? Color.yellow : Color.white.opacity(0.7)
+        return RoundedRectangle(cornerRadius: 10)
+            .strokeBorder(color, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+            .padding(-6)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("play"))
+                .onChanged { value in
+                    if dragStart == nil {
+                        selected = group
+                        dragStart = center
+                    }
+                    guard let start = dragStart, value.translation != .zero else { return }
+                    let moved = PadPosition(center: CGPoint(x: start.x + value.translation.width,
+                                                            y: start.y + value.translation.height),
+                                            scale: positions.position(of: group, in: geometry, size: size).scale)
+                    positions.set(group, in: geometry, center: geometry.limit(moved, of: group).center)
+                }
+                .onEnded { _ in
+                    dragStart = nil
+                    positions.save()
+                })
+            .accessibilityLabel(Text(group.label))
+    }
+}
+
+/// Changes the size of the selected buttons. Two fingers on the game work as well.
+struct PadEditorPanel: View {
+    let geometry: PlayGeometry
+    @ObservedObject var positions: PadPositions
+    let selected: PadGroup
+    let onDone: () -> Void
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Text("Drag the buttons to move them.").font(.footnote).foregroundStyle(.secondary)
+            Text(selected.label).font(.headline)
+            HStack {
+                Image(systemName: "minus.magnifyingglass")
+                Slider(value: Binding(get: { positions.scale(of: selected, in: geometry) },
+                                      set: { positions.set(selected, in: geometry, scale: $0) }),
+                       in: PadPositions.scales) { isChanging in
+                    if !isChanging { positions.save() }
+                }
+                .accessibilityLabel("Size")
+                Image(systemName: "plus.magnifyingglass")
+            }
+            HStack {
+                Button("Reset") { positions.reset(geometry) }.buttonStyle(.bordered)
+                Spacer()
+                Button("Done", action: onDone).buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(14)
+        .frame(width: 280)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
     }
 }
 
@@ -70,16 +143,21 @@ struct PadKey: View {
 
 private struct FaceButtons: View {
     let core: EmulatorCore
-    private let offset: CGFloat = 46
+    let scale: CGFloat
 
     var body: some View {
         ZStack {
-            PadKey(core: core, button: .x, label: "X").offset(y: -offset)
-            PadKey(core: core, button: .b, label: "B").offset(y: offset)
-            PadKey(core: core, button: .y, label: "Y").offset(x: -offset)
-            PadKey(core: core, button: .a, label: "A").offset(x: offset)
+            key(.x, "X", x: 0, y: -1)
+            key(.b, "B", x: 0, y: 1)
+            key(.y, "Y", x: -1, y: 0)
+            key(.a, "A", x: 1, y: 0)
         }
-        .frame(width: 142, height: 142)
+        .frame(width: 142 * scale, height: 142 * scale)
+    }
+
+    private func key(_ button: PadButton, _ label: String, x: CGFloat, y: CGFloat) -> some View {
+        PadKey(core: core, button: button, label: label, width: 48 * scale, height: 48 * scale)
+            .offset(x: x * 46 * scale, y: y * 46 * scale)
     }
 }
 
@@ -87,7 +165,7 @@ private struct FaceButtons: View {
 private struct Cross: View {
     let core: EmulatorCore
     @State private var active: Set<PadButton> = []
-    private let size: CGFloat = 96
+    let size: CGFloat
 
     var body: some View {
         ZStack {
@@ -120,13 +198,14 @@ private struct Cross: View {
 private struct CirclePad: View {
     let core: EmulatorCore
     @State private var knob = CGSize.zero
-    private let radius: CGFloat = 50
+    let radius: CGFloat
 
     var body: some View {
         Circle()
             .fill(.white.opacity(0.12))
             .overlay(Circle().strokeBorder(.white.opacity(0.5)))
-            .overlay(Circle().fill(.white.opacity(0.45)).frame(width: 46, height: 46).offset(knob))
+            .overlay(Circle().fill(.white.opacity(0.45))
+                .frame(width: radius * 0.92, height: radius * 0.92).offset(knob))
             .frame(width: radius * 2, height: radius * 2)
             .contentShape(Circle())
             .gesture(DragGesture(minimumDistance: 0)

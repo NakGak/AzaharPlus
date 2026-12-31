@@ -16,6 +16,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, copy) NSString* title;
 @property(nonatomic, copy) NSString* publisher;
 @property(nonatomic) uint64_t titleID;
+/// 48x48 pixels with 4 bytes each: red, green, blue and an unused one.
+@property(nonatomic, copy, nullable) NSData* icon;
 /// The versions of the installed update and add-on content, or nil.
 @property(nonatomic, copy, nullable) NSString* updateVersion;
 @property(nonatomic, copy, nullable) NSString* addOnVersion;
@@ -127,6 +129,8 @@ typedef NS_ENUM(NSInteger, AZTitleKind) {
 + (void)setCirclePadX:(float)x y:(float)y NS_SWIFT_NAME(setCirclePad(x:y:));
 + (void)touchAtX:(NSInteger)x y:(NSInteger)y NS_SWIFT_NAME(touchAt(x:y:));
 + (void)releaseTouch;
+/// 0: above each other, 1: side by side, 2: a large upper screen with the lower one next to it.
++ (void)setScreenLayout:(NSInteger)layout NS_SWIFT_NAME(setScreenLayout(_:));
 + (void)swapScreens;
 
 + (NSArray<AZStateInfo*>*)states;

@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: ["feature/ios-app"]
-    paths: ["src/ios/app/**", ".github/workflows/ios-app-preview.yml"]
+    paths: ["src/ios/app/**", "src/ios/icons/**", ".github/workflows/ios-app-preview.yml"]
 
 permissions:
   contents: write
@@ -20,43 +20,67 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-26-intel, macos-26]
-    runs-on: ${{ matrix.runner }}
+        device: [iPhone, iPad]
+    runs-on: macos-26-intel
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Build
         run: |
-          mkdir -p shots Crossplay.app
+          mkdir -p shots NakGakEMU.app
           set -o pipefail
           xcrun -sdk iphonesimulator swiftc -swift-version 5 -D PREVIEW -parse-as-library -Onone \
             -target "$(uname -m)-apple-ios16.0-simulator" -module-name Crossplay \
-            -o Crossplay.app/Crossplay $(ls src/ios/app/*.swift | grep -v NativeCore) 2>&1 | tee shots/build.log
-          cp src/ios/app/Info.plist Crossplay.app/
-          cp -R src/ios/app/ko.lproj src/ios/app/en.lproj Crossplay.app/
-          codesign --force --sign - Crossplay.app
+            -o NakGakEMU.app/NakGakEMU $(ls src/ios/app/*.swift | grep -v NativeCore) 2>&1 | tee shots/build.log
+          cp src/ios/app/Info.plist NakGakEMU.app/
+          cp src/ios/icons/*.png NakGakEMU.app/
+          cp -R src/ios/app/ko.lproj src/ios/app/en.lproj NakGakEMU.app/
+          codesign --force --sign - NakGakEMU.app
       - name: Take screenshots
         run: |
-          device=$(xcrun simctl list devices available | grep -E '^ +iPhone 1[67] ' | tail -1 | grep -oE '[0-9A-F-]{36}')
+          if [ "${{ matrix.device }}" = iPad ]; then
+            model='iPad Air 11|iPad \(A16|iPad'
+          else
+            model='iPhone 1[67] '
+          fi
+          xcrun simctl list devices available | tee shots/devices.txt
+          IFS='|' read -ra models <<< "$model"
+          for name in "${models[@]}"; do
+            device=$(grep -E "^ +$name" shots/devices.txt | tail -1 | grep -oE '[0-9A-F-]{36}') && break
+          done
           xcrun simctl boot "$device" && xcrun simctl bootstatus "$device" -b
-          xcrun simctl install "$device" Crossplay.app
-          for screen in library install game menu multiplayer room settings; do
+          xcrun simctl install "$device" NakGakEMU.app
+          take() {
+            name=$1; shift
             xcrun simctl terminate "$device" io.github.nakgak.crossplay 2>/dev/null || true
-            xcrun simctl launch "$device" io.github.nakgak.crossplay -screen $screen \
+            xcrun simctl launch "$device" io.github.nakgak.crossplay "$@" \
               -AppleLanguages "(ko)" -AppleLocale ko_KR
             # Slow machines may still show the empty launch screen, which compresses very well.
             for attempt in 1 2 3 4 5 6; do
-              sleep 8
-              xcrun simctl io "$device" screenshot "shots/$screen.png"
-              [ "$(stat -f %z "shots/$screen.png")" -gt 100000 ] && break
+              sleep 6
+              xcrun simctl io "$device" screenshot "shots/$name.png"
+              [ "$(stat -f %z "shots/$name.png")" -gt 60000 ] && break
             done
-          done
+          }
+          take library -screen library
+          take game -screen game
+          take side -screen game -landscape YES -screens 1
+          take large -screen game -landscape YES -screens 2 -showDetails YES
+          take stacked -screen game -landscape YES -screens 0
+          take edit -screen edit
+          take edit-side -screen edit -landscape YES -screens 1
+          take menu -screen menu
+          take settings -screen settings
+          take room -screen room
+          xcrun simctl terminate "$device" io.github.nakgak.crossplay || true
+          sleep 3
+          xcrun simctl io "$device" screenshot shots/home.png
       - name: Store the results
         if: always()
         run: |
-          echo "$GITHUB_SHA ${{ matrix.runner }} ${{ job.status }}" > shots/status.txt
-          cd shots && git init -q -b "ios-preview-${{ matrix.runner }}"
+          echo "$GITHUB_SHA ${{ matrix.device }} ${{ job.status }}" > shots/status.txt
+          cd shots && git init -q -b "ios-preview-${{ matrix.device }}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A && git commit -qm "Preview of $GITHUB_SHA"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" "ios-preview-${{ matrix.runner }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" "ios-preview-${{ matrix.device }}"

@@ -531,6 +531,17 @@ LibRetro::Room::Config ToConfig(AZRoomConfig* config) {
             info.title = name;
         }
         info.publisher = read(title.publisher);
+
+        const auto icon = smdh.GetIcon(true);
+        NSMutableData* pixels = [NSMutableData dataWithLength:icon.size() * 4];
+        u8* out = static_cast<u8*>(pixels.mutableBytes);
+        for (const u16 color : icon) {
+            *out++ = static_cast<u8>((color >> 11) * 255 / 31);
+            *out++ = static_cast<u8>(((color >> 5) & 63) * 255 / 63);
+            *out++ = static_cast<u8>((color & 31) * 255 / 31);
+            *out++ = 255;
+        }
+        info.icon = pixels;
     }
 
     u64 title_id{};
@@ -754,8 +765,22 @@ LibRetro::Room::Config ToConfig(AZRoomConfig* config) {
     }
 }
 
++ (void)setScreenLayout:(NSInteger)layout {
+    using Settings::LayoutOption;
+    Settings::values.layout_option = layout == 1   ? LayoutOption::SideScreen
+                                     : layout == 2 ? LayoutOption::LargeScreen
+                                                   : LayoutOption::Default;
+    Settings::values.large_screen_proportion = 1.7f;
+    Settings::values.small_screen_position = Settings::SmallScreenPosition::BottomRight;
+    [self updateLayout];
+}
+
 + (void)swapScreens {
     Settings::values.swap_screen = !Settings::values.swap_screen.GetValue();
+    [self updateLayout];
+}
+
++ (void)updateLayout {
     std::scoped_lock lock{window_mutex};
     if (window) {
         const auto& layout = window->GetFramebufferLayout();

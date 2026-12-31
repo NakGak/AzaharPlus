@@ -13,6 +13,8 @@ struct SettingsView: View {
     @AppStorage("asyncShaders") private var asyncShaders = true
     @AppStorage("speed") private var speed = 100
     @AppStorage("showSpeed") private var showSpeed = true
+    @AppStorage("showDetails") private var showDetails = false
+    @AppStorage("landscapeLayout") private var landscapeLayout = ScreenLayout.sideBySide.rawValue
     @AppStorage("volume") private var volume = 1.0
     @AppStorage("microphone") private var microphone = false
     @AppStorage("padOpacity") private var padOpacity = 0.7
@@ -38,6 +40,15 @@ struct SettingsView: View {
                 }
                 Toggle("New 3DS mode", isOn: $new3DS)
             }
+            Section {
+                Picker("Screens in landscape", selection: $landscapeLayout) {
+                    ForEach(ScreenLayout.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
+                }
+            } header: {
+                Text("Screens")
+            } footer: {
+                Text("In portrait the screens are always above each other.")
+            }
             Section("Graphics") {
                 Picker("Resolution", selection: $resolution) {
                     ForEach(1..<5) { Text("\($0)x").tag($0) }
@@ -49,6 +60,9 @@ struct SettingsView: View {
                     ForEach(GameSpeed.all, id: \.self) { Text(GameSpeed.label($0)).tag($0) }
                 }
                 Toggle("Show the current speed", isOn: $showSpeed)
+                if showSpeed {
+                    Toggle("Show what limits the speed", isOn: $showDetails)
+                }
             } footer: {
                 Text("Rooms always run at normal speed.")
             }
@@ -56,12 +70,17 @@ struct SettingsView: View {
                 LabeledContent("Volume") { Slider(value: $volume) }
                 Toggle("Microphone", isOn: $microphone)
             }
-            Section("Touch controls") {
+            Section {
                 LabeledContent("Opacity") { Slider(value: $padOpacity, in: 0.2...1) }
                 LabeledContent("Size") { Slider(value: $padScale, in: 0.8...1.2) }
                 Toggle("Vibration", isOn: $haptics)
+            } header: {
+                Text("Touch controls")
+            } footer: {
+                Text("To move the buttons, choose Arrange buttons in the menu of a running game.")
             }
             Section {
+                LabeledContent("App by") { Text(verbatim: "낙각 (NakGak)") }
                 Link("Source code", destination: URL(string: "https://github.com/NakGak/AzaharPlus")!)
             } header: {
                 Text("About")

@@ -53,7 +53,18 @@ final class NativeCore: EmulatorCore {
                     title: info?.title ?? url.deletingPathExtension().lastPathComponent,
                     detail: parts.filter { !$0.isEmpty }.joined(separator: " · "), url: url,
                     titleID: info?.titleID ?? 0, isInstalled: isInstalled,
-                    updateVersion: info?.updateVersion, addOnVersion: info?.addOnVersion)
+                    updateVersion: info?.updateVersion, addOnVersion: info?.addOnVersion,
+                    icon: info?.icon.flatMap { icon(from: $0) })
+    }
+
+    private func icon(from pixels: Data) -> UIImage? {
+        guard pixels.count == 48 * 48 * 4, let provider = CGDataProvider(data: pixels as CFData),
+              let image = CGImage(width: 48, height: 48, bitsPerComponent: 8, bitsPerPixel: 32,
+                                  bytesPerRow: 48 * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                                  provider: provider, decode: nil, shouldInterpolate: true,
+                                  intent: .defaultIntent) else { return nil }
+        return UIImage(cgImage: image)
     }
 
     func add(_ url: URL, progress: @escaping (Double?) -> Void) throws -> String? {
@@ -178,7 +189,7 @@ final class NativeCore: EmulatorCore {
         }
         if let coordinationError { throw coordinationError }
         try result.get()
-        return String(localized: "The save data was replaced. The previous one is in the Files app under Crossplay, Save backups.")
+        return String(localized: "The save data was replaced. The previous one is in the Files app under NakGak EMU, Save backups.")
     }
 
     private func replaceSave(of game: Game, with source: URL) throws {
@@ -294,6 +305,7 @@ final class NativeCore: EmulatorCore {
     func saveState(_ slot: Int) -> String? { AZCore.saveState(slot) }
     func loadState(_ slot: Int) -> String? { AZCore.loadState(slot) }
     func swapScreens() { AZCore.swapScreens() }
+    func setScreenLayout(_ layout: ScreenLayout) { AZCore.setScreenLayout(layout.rawValue) }
 
     func performance() -> Performance? {
         let speed = AZCore.currentSpeed()

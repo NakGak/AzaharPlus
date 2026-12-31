@@ -30,8 +30,15 @@ struct CrossplayApp: App {
             model.importing = ImportProgress(name: "Sample update.cia", fraction: 0.42)
         }
         #endif
-        if ["game", "menu"].contains(screen) {
+        #if PREVIEW
+        if UserDefaults.standard.string(forKey: "screens") != nil {
+            UserDefaults.standard.set(UserDefaults.standard.integer(forKey: "screens"),
+                                      forKey: "landscapeLayout")
+        }
+        #endif
+        if ["game", "menu", "edit"].contains(screen) {
             model.running = model.games.first
+            model.isEditingPad = screen == "edit"
         }
         _model = StateObject(wrappedValue: model)
         _tab = State(initialValue: ["multiplayer", "room"].contains(screen) ? "multiplayer"

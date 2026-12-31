@@ -7,6 +7,7 @@ set(SWIFT_SOURCES
     app/LibraryView.swift
     app/MultiplayerView.swift
     app/NativeCore.swift
+    app/PlayGeometry.swift
     app/SettingsView.swift
     app/TouchControls.swift
 )
@@ -44,7 +45,7 @@ add_executable(crossplay
     ${PROJECT_SOURCE_DIR}/src/citra_libretro/room_client.h
     "${SWIFT_OBJECT}"
 )
-set_target_properties(crossplay PROPERTIES OUTPUT_NAME Crossplay)
+set_target_properties(crossplay PROPERTIES OUTPUT_NAME NakGakEMU)
 set_source_files_properties(native/AZCore.mm native/crash_log.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 
 target_link_libraries(crossplay PRIVATE

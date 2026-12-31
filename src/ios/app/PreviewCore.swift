@@ -37,6 +37,7 @@ final class PreviewCore: EmulatorCore {
     func saveState(_ slot: Int) -> String? { nil }
     func loadState(_ slot: Int) -> String? { nil }
     func swapScreens() {}
+    func setScreenLayout(_ layout: ScreenLayout) {}
     func performance() -> Performance? {
         Performance(speed: 187, limit: 200, frameRate: 56, processor: 6.2, graphics: 1.4,
                     display: 0.8, lowPowerMode: true)

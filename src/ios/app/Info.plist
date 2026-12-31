@@ -4,13 +4,13 @@
 <dict>
 	<key>CFBundleDevelopmentRegion</key><string>en</string>
 	<key>CFBundleLocalizations</key><array><string>en</string><string>ko</string></array>
-	<key>CFBundleDisplayName</key><string>Crossplay</string>
-	<key>CFBundleExecutable</key><string>Crossplay</string>
+	<key>CFBundleDisplayName</key><string>NakGak EMU</string>
+	<key>CFBundleExecutable</key><string>NakGakEMU</string>
 	<key>CFBundleIdentifier</key><string>io.github.nakgak.crossplay</string>
-	<key>CFBundleName</key><string>Crossplay</string>
+	<key>CFBundleName</key><string>NakGak EMU</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleShortVersionString</key><string>0.1.0</string>
-	<key>CFBundleVersion</key><string>8</string>
+	<key>CFBundleShortVersionString</key><string>1.0.0</string>
+	<key>CFBundleVersion</key><string>9</string>
 	<key>LSRequiresIPhoneOS</key><true/>
 	<key>MinimumOSVersion</key><string>16.0</string>
 	<key>NSCameraUsageDescription</key><string>Games can use the camera.</string>
@@ -18,9 +18,13 @@
 	<key>NSMicrophoneUsageDescription</key><string>Games can use the microphone.</string>
 	<key>LSSupportsOpeningDocumentsInPlace</key><true/>
 	<key>UIFileSharingEnabled</key><true/>
+	<key>CFBundleIcons</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key><array><string>AppIcon40x40</string><string>AppIcon60x60</string></array></dict></dict>
+	<key>CFBundleIcons~ipad</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key><array><string>AppIcon40x40</string><string>AppIcon76x76</string><string>AppIcon83.5x83.5</string></array></dict></dict>
+	<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
 	<key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
 	<key>UILaunchScreen</key><dict/>
 	<key>UIRequiredDeviceCapabilities</key><array><string>arm64</string><string>metal</string></array>
 	<key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+	<key>UISupportedInterfaceOrientations~ipad</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
 </dict>
 </plist>

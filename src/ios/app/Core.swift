@@ -14,6 +14,7 @@ struct Game: Identifiable, Hashable {
     var isInstalled = false
     var updateVersion: String?
     var addOnVersion: String?
+    var icon: UIImage?
 
     /// A folder name for a copy of the save data made now.
     var saveName: String {
@@ -127,6 +128,7 @@ protocol EmulatorCore: AnyObject {
     func saveState(_ slot: Int) -> String?
     func loadState(_ slot: Int) -> String?
     func swapScreens()
+    func setScreenLayout(_ layout: ScreenLayout)
     /// Returns nil if no game is running.
     func performance() -> Performance?
     func applySettings()
@@ -144,7 +146,19 @@ protocol EmulatorCore: AnyObject {
 final class AppModel: ObservableObject {
     let core: EmulatorCore
     @Published var games: [Game] = []
-    @Published var running: Game?
+    @Published var running: Game? {
+        didSet {
+            if running == nil {
+                isPaused = false
+                isEditingPad = false
+            }
+        }
+    }
+    @Published var isPaused = false { didSet { updatePause() } }
+    /// The user is moving the touch controls.
+    @Published var isEditingPad = false { didSet { updatePause() } }
+    /// The app is in the background or covered by the system.
+    var isInactive = false { didSet { updatePause() } }
     @Published var room = RoomStatus()
     @Published var alert: String?
     @Published var notice: String?
@@ -159,6 +173,10 @@ final class AppModel: ObservableObject {
         Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
         }
+    }
+
+    private func updatePause() {
+        core.setPaused(isPaused || isEditingPad || isInactive)
     }
 
     func reload() {

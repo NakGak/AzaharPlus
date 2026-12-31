@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-26-intel, macos-26]
+        runner: [macos-26-intel]
     runs-on: ${{ matrix.runner }}
     env:
       BUILD_DIR: build/ios-app
@@ -71,22 +71,23 @@ jobs:
           key: ios-app-${{ matrix.runner }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Package
         run: |
-          app=Payload/Crossplay.app
+          app=Payload/NakGakEMU.app
           mkdir -p $app
-          binary=$(find $BUILD_DIR -type f -name Crossplay -perm +111 | head -1)
-          cp "$binary" $app/Crossplay
-          nm -gU $app/Crossplay | grep -q _vkGetInstanceProcAddr
+          binary=$(find $BUILD_DIR -type f -name NakGakEMU -perm +111 | head -1)
+          cp "$binary" $app/NakGakEMU
+          nm -gU $app/NakGakEMU | grep -q _vkGetInstanceProcAddr
           # Not stripped, so that crash logs contain the names of functions.
           cp src/ios/app/Info.plist $app/
           cp externals/open_source_archives/NotoSansKR-OFL.txt $app/
+          cp src/ios/icons/*.png $app/
           cp -R src/ios/app/ko.lproj src/ios/app/en.lproj $app/
           codesign --force --sign - $app
-          otool -L $app/Crossplay
-          zip -qry Crossplay.ipa Payload
+          otool -L $app/NakGakEMU
+          zip -qry NakGak-EMU.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: Crossplay-${{ matrix.runner }}
-          path: Crossplay.ipa
+          name: NakGak-EMU
+          path: NakGak-EMU.ipa
           compression-level: 0
           if-no-files-found: error
       - name: Store the log of a failure

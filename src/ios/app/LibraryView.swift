@@ -186,10 +186,15 @@ private struct GameRow: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            Image(systemName: "gamecontroller.fill")
-                .foregroundStyle(.tint)
-                .frame(width: 48, height: 48)
-                .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+            if let icon = game.icon {
+                Image(uiImage: icon).resizable().frame(width: 48, height: 48)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+            } else {
+                Image(systemName: "gamecontroller.fill")
+                    .foregroundStyle(.tint)
+                    .frame(width: 48, height: 48)
+                    .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+            }
             VStack(alignment: .leading, spacing: 3) {
                 Text(game.title).foregroundColor(Color(uiColor: .label))
                 Text(game.detail).font(.caption).foregroundColor(Color(uiColor: .secondaryLabel))
