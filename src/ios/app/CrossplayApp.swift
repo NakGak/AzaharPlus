@@ -16,6 +16,10 @@ struct CrossplayApp: App {
         let model = AppModel(core: PreviewCore(inRoom: screen == "room"))
         #else
         let model = AppModel(core: NativeCore.shared)
+        NativeCore.shared.onStopped = { [weak model] error in
+            model?.running = nil
+            model?.alert = error
+        }
         #endif
         if ["game", "menu"].contains(screen) {
             model.running = model.games.first

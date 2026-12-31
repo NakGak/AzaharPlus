@@ -421,7 +421,7 @@ static void setup_memory_maps() {
 }
 
 static bool do_load_game() {
-    LibRetro::Room::JoinIfEnabled(Core::System::GetInstance());
+    LibRetro::Room::JoinIfEnabled();
 
     const Core::System::ResultStatus load_result{
         Core::System::GetInstance().Load(*emu_instance->emu_window, LibRetro::settings.file_path)};

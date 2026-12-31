@@ -66,8 +66,8 @@ private struct GameRow: View {
                 .frame(width: 48, height: 48)
                 .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
             VStack(alignment: .leading, spacing: 3) {
-                Text(game.title).foregroundStyle(.primary)
-                Text(game.detail).font(.caption).foregroundStyle(.secondary)
+                Text(game.title).foregroundColor(Color(uiColor: .label))
+                Text(game.detail).font(.caption).foregroundColor(Color(uiColor: .secondaryLabel))
             }
             Spacer()
             Image(systemName: "play.circle").foregroundStyle(.tint).font(.title3)

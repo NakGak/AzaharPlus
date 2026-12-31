@@ -1,0 +1,196 @@
+// Copyright Citra Emulator Project / Azahar Emulator Project
+// Licensed under GPLv2 or any later version
+// Refer to the license.txt file included.
+
+import SwiftUI
+
+/// Connects the screens to the emulator.
+final class NativeCore: EmulatorCore {
+    static let shared = NativeCore()
+
+    /// Called on the main thread when a game ends by itself, with a message if it failed.
+    var onStopped: ((String?) -> Void)?
+
+    private let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    private var gamesDirectory: URL { documents.appendingPathComponent("Games", isDirectory: true) }
+    private let extensions: Set<String> = ["3ds", "cci", "cxi", "3dsx", "app", "zcci", "zcxi", "z3dsx"]
+    private let roomQueue = DispatchQueue(label: "room")
+    private var scale: CGFloat = 1
+    private var session = 0
+
+    private init() {
+        try? FileManager.default.createDirectory(at: gamesDirectory, withIntermediateDirectories: true)
+        let korean = Bundle.main.preferredLocalizations.first?.hasPrefix("ko") ?? false
+        AZCore.setUp(withDirectory: documents.appendingPathComponent("Emulator").path, korean: korean)
+        applySettings()
+    }
+
+    // Library
+
+    func games() -> [Game] {
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: gamesDirectory, includingPropertiesForKeys: nil)) ?? []
+        return files
+            .filter { extensions.contains($0.pathExtension.lowercased()) }
+            .map { url in
+                let info = AZCore.infoForGame(atPath: url.path)
+                let type = url.pathExtension.uppercased()
+                let publisher = info?.publisher ?? ""
+                return Game(id: url.lastPathComponent,
+                            title: info?.title ?? url.deletingPathExtension().lastPathComponent,
+                            detail: publisher.isEmpty ? type : "\(publisher) · \(type)", url: url)
+            }
+            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
+    func importGame(from url: URL) throws {
+        guard extensions.contains(url.pathExtension.lowercased()) else {
+            throw CocoaError(.fileReadUnsupportedScheme, userInfo: [
+                NSLocalizedDescriptionKey: String(localized: "This file type is not supported.")])
+        }
+        let target = gamesDirectory.appendingPathComponent(url.lastPathComponent)
+        if url.standardizedFileURL == target.standardizedFileURL { return }
+        try FileManager.default.copyItem(at: url, to: target)
+    }
+
+    func delete(_ game: Game) throws {
+        if let url = game.url {
+            try FileManager.default.removeItem(at: url)
+        }
+    }
+
+    // Emulation
+
+    func start(_ game: Game, on layer: CAMetalLayer, size: CGSize, scale: CGFloat) -> String? {
+        guard let url = game.url else { return nil }
+        self.scale = scale
+        applySettings()
+        session += 1
+        let current = session
+        AZCore.startGame(atPath: url.path, layer: layer, width: Int(size.width * scale),
+                         height: Int(size.height * scale)) { [weak self] error in
+            // Ignores the end of an earlier game, which stop() has already dealt with.
+            if let self, self.session == current {
+                self.onStopped?(error)
+            }
+        }
+        return nil
+    }
+
+    func resize(to size: CGSize, scale: CGFloat) {
+        self.scale = scale
+        AZCore.resize(toWidth: Int(size.width * scale), height: Int(size.height * scale))
+    }
+
+    func setPaused(_ paused: Bool) { AZCore.setPaused(paused) }
+
+    func stop() {
+        session += 1
+        AZCore.stop()
+    }
+
+    func set(_ button: PadButton, pressed: Bool) {
+        // The values of Settings::NativeButton.
+        let index: Int
+        switch button {
+        case .a: index = 0
+        case .b: index = 1
+        case .x: index = 2
+        case .y: index = 3
+        case .up: index = 4
+        case .down: index = 5
+        case .left: index = 6
+        case .right: index = 7
+        case .l: index = 8
+        case .r: index = 9
+        case .start: index = 10
+        case .select: index = 11
+        case .zl: index = 14
+        case .zr: index = 15
+        case .home: index = 16
+        }
+        AZCore.setButton(index, pressed: pressed)
+    }
+
+    func setCirclePad(x: Float, y: Float) { AZCore.setCirclePadX(x, y: y) }
+
+    func setTouch(_ point: CGPoint?) {
+        if let point {
+            AZCore.touchAt(x: Int(point.x * scale), y: Int(point.y * scale))
+        } else {
+            AZCore.releaseTouch()
+        }
+    }
+
+    func states() -> [StateSlot] {
+        let saved = Dictionary(AZCore.states().map { ($0.slot, $0.date) }) { first, _ in first }
+        return (1...10).map { StateSlot(id: $0, date: saved[$0]) }
+    }
+
+    func saveState(_ slot: Int) -> String? { AZCore.saveState(slot) }
+    func loadState(_ slot: Int) -> String? { AZCore.loadState(slot) }
+    func swapScreens() { AZCore.swapScreens() }
+
+    func applySettings() {
+        let stored = UserDefaults.standard
+        let settings = AZSettings()
+        settings.resolution = stored.object(forKey: "resolution") as? Int ?? 1
+        settings.language = stored.object(forKey: "language") as? Int ?? 7
+        settings.region = stored.object(forKey: "region") as? Int ?? -1
+        settings.new3DS = stored.object(forKey: "new3ds") as? Bool ?? true
+        settings.asyncShaders = stored.object(forKey: "asyncShaders") as? Bool ?? true
+        settings.frameLimit = stored.object(forKey: "frameLimit") as? Bool ?? true
+        settings.volume = stored.object(forKey: "volume") as? Float ?? 1
+        AZCore.apply(settings)
+    }
+
+    // Multiplayer
+
+    func roomConfig() -> RoomConfig {
+        let config = AZCore.roomConfig()
+        return RoomConfig(address: config.address, port: config.port, nickname: config.nickname,
+                          password: config.password)
+    }
+
+    func joinRoom(_ config: RoomConfig) async -> String? {
+        let native = convert(config)
+        return await onRoomQueue { AZCore.joinRoom(native) }
+    }
+
+    func createRoom(_ config: RoomConfig, name: String, maxMembers: Int) async -> String? {
+        let native = convert(config)
+        return await onRoomQueue { AZCore.createRoom(native, name: name, maxMembers: maxMembers) }
+    }
+
+    func leaveRoom() async {
+        _ = await onRoomQueue { AZCore.leaveRoom(); return nil }
+    }
+
+    func sendChat(_ message: String) { AZCore.sendChat(message) }
+
+    func roomStatus() -> RoomStatus {
+        let status = AZCore.roomStatus()
+        return RoomStatus(connected: status.connected, hosting: status.hosting, name: status.name,
+                          slots: status.slots,
+                          members: zip(status.nicknames, status.games).map {
+                              RoomMember(nickname: $0, game: $1)
+                          },
+                          chat: status.chat)
+    }
+
+    private func convert(_ config: RoomConfig) -> AZRoomConfig {
+        let native = AZRoomConfig()
+        native.address = config.address.trimmingCharacters(in: .whitespaces)
+        native.port = config.port
+        native.nickname = config.nickname.trimmingCharacters(in: .whitespaces)
+        native.password = config.password
+        return native
+    }
+
+    /// Joining blocks for several seconds if the server doesn't answer.
+    private func onRoomQueue(_ work: @escaping () -> String?) async -> String? {
+        await withCheckedContinuation { continuation in
+            roomQueue.async { continuation.resume(returning: work()) }
+        }
+    }
+}

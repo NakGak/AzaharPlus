@@ -20,6 +20,7 @@ enum class SinkType : u32 {
     Cubeb = 2,
     OpenAL = 3,
     SDL2 = 4,
+    AudioQueue = 6,
 #ifdef HAVE_LIBRETRO
     LibRetro = 5,
 #endif

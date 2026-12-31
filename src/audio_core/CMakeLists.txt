@@ -43,6 +43,7 @@ add_library(audio_core STATIC EXCLUDE_FROM_ALL
     $<$<BOOL:${ENABLE_SDL2}>:sdl2_sink.cpp sdl2_sink.h>
     $<$<BOOL:${ENABLE_CUBEB}>:cubeb_sink.cpp cubeb_sink.h cubeb_input.cpp cubeb_input.h>
     $<$<BOOL:${ENABLE_LIBRETRO}>:libretro_sink.cpp libretro_sink.h libretro_input.cpp libretro_input.h>
+    $<$<AND:$<BOOL:${IOS}>,$<NOT:$<BOOL:${ENABLE_LIBRETRO}>>>:audioqueue_sink.cpp audioqueue_sink.h>
     $<$<BOOL:${ENABLE_OPENAL}>:openal_input.cpp openal_input.h openal_sink.cpp openal_sink.h>
 )
 
@@ -64,6 +65,11 @@ endif()
 if(ENABLE_CUBEB)
     target_link_libraries(audio_core PRIVATE cubeb)
     target_compile_definitions(audio_core PUBLIC HAVE_CUBEB)
+endif()
+
+if(IOS AND NOT ENABLE_LIBRETRO)
+    target_link_libraries(audio_core PRIVATE "-framework AudioToolbox")
+    target_compile_definitions(audio_core PRIVATE HAVE_AUDIOQUEUE)
 endif()
 
 if(ENABLE_OPENAL)

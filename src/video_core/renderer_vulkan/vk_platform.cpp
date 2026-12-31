@@ -98,9 +98,9 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL DebugReportCallback(vk::DebugReportFlagsEX
 
 std::shared_ptr<Common::DynamicLibrary> OpenLibrary(
     [[maybe_unused]] Frontend::GraphicsContext* context) {
-#ifdef ANDROID
-    // Android may override the Vulkan driver from the frontend.
-    if (auto library = context->GetDriverLibrary(); library) {
+#if defined(ANDROID) || defined(IOS)
+    // Android may override the Vulkan driver from the frontend, and the iOS app contains it.
+    if (auto library = context ? context->GetDriverLibrary() : nullptr; library) {
         return library;
     }
 #endif

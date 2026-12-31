@@ -70,3 +70,4 @@
 "States can't be loaded while you are in a room." = "방에 있는 동안에는 불러올 수 없습니다.";
 "D-pad" = "십자 버튼";
 "Circle pad" = "슬라이드 패드";
+"This file type is not supported." = "지원하지 않는 파일 형식입니다.";

@@ -1,0 +1,528 @@
+// Copyright Citra Emulator Project / Azahar Emulator Project
+// Licensed under GPLv2 or any later version
+// Refer to the license.txt file included.
+
+#import "AZCore.h"
+
+#import <AVFAudio/AVFAudio.h>
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <condition_variable>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <dlfcn.h>
+#include <fmt/format.h>
+
+#include "citra_libretro/room_client.h"
+#include "common/dynamic_library.h"
+#include "common/file_util.h"
+#include "common/logging/backend.h"
+#include "common/logging/log.h"
+#include "common/param_package.h"
+#include "common/scope_exit.h"
+#include "common/settings.h"
+#include "common/string_util.h"
+#include "core/core.h"
+#include "core/frontend/applets/default_applets.h"
+#include "core/frontend/emu_window.h"
+#include "core/frontend/input.h"
+#include "core/hle/service/cfg/cfg.h"
+#include "core/hle/service/service.h"
+#include "core/loader/loader.h"
+#include "core/loader/smdh.h"
+#include "core/savestate.h"
+#include "network/network.h"
+#include "video_core/gpu.h"
+#include "video_core/renderer_base.h"
+
+namespace {
+
+NSString* ToNSString(const std::string& text) {
+    return [NSString stringWithUTF8String:text.c_str()] ?: @"";
+}
+
+std::string ToString(NSString* text) {
+    return text.UTF8String ? text.UTF8String : "";
+}
+
+NSString* ToError(const std::string& message) {
+    return message.empty() ? nil : ToNSString(message);
+}
+
+bool use_korean = false;
+
+NSString* Text(NSString* english, NSString* korean) {
+    return use_korean ? korean : english;
+}
+
+// Input
+
+std::array<std::atomic<bool>, Settings::NativeButton::NumButtons> button_states{};
+std::atomic<float> circle_pad_x{};
+std::atomic<float> circle_pad_y{};
+
+class TouchButton final : public Input::ButtonDevice {
+public:
+    explicit TouchButton(int index_) : index{index_} {}
+    bool GetStatus() const override {
+        return button_states[index];
+    }
+
+private:
+    int index;
+};
+
+class TouchButtonFactory final : public Input::Factory<Input::ButtonDevice> {
+public:
+    std::unique_ptr<Input::ButtonDevice> Create(const Common::ParamPackage& params) override {
+        const int index = params.Get("index", 0);
+        return std::make_unique<TouchButton>(
+            std::clamp<int>(index, 0, Settings::NativeButton::NumButtons - 1));
+    }
+};
+
+class TouchCirclePad final : public Input::AnalogDevice {
+public:
+    std::tuple<float, float> GetStatus() const override {
+        return {circle_pad_x, circle_pad_y};
+    }
+};
+
+class TouchCirclePadFactory final : public Input::Factory<Input::AnalogDevice> {
+public:
+    std::unique_ptr<Input::AnalogDevice> Create(const Common::ParamPackage&) override {
+        return std::make_unique<TouchCirclePad>();
+    }
+};
+
+void SetUpInput() {
+    Input::RegisterFactory<Input::ButtonDevice>("ios", std::make_shared<TouchButtonFactory>());
+    Input::RegisterFactory<Input::AnalogDevice>("ios", std::make_shared<TouchCirclePadFactory>());
+
+    auto& profile = Settings::values.current_input_profile;
+    for (int i = 0; i < Settings::NativeButton::NumButtons; ++i) {
+        profile.buttons[i] = fmt::format("engine:ios,index:{}", i);
+    }
+    profile.analogs[Settings::NativeAnalog::CirclePad] = "engine:ios";
+    profile.touch_device = "engine:emu_window";
+}
+
+// Window
+
+class MetalContext final : public Frontend::GraphicsContext {
+public:
+    std::shared_ptr<Common::DynamicLibrary> GetDriverLibrary() override {
+        // MoltenVK is linked into the app, so the app itself is the driver library.
+        return std::make_shared<Common::DynamicLibrary>(dlopen(nullptr, RTLD_LAZY));
+    }
+};
+
+class EmuWindow_iOS final : public Frontend::EmuWindow {
+public:
+    EmuWindow_iOS(CAMetalLayer* layer_, unsigned width, unsigned height) : layer{layer_} {
+        window_info.type = Frontend::WindowSystemType::MacOS;
+        window_info.render_surface = (__bridge void*)layer;
+        window_info.render_surface_scale = 1.0f;
+        Resize(width, height);
+    }
+
+    void Resize(unsigned width, unsigned height) {
+        UpdateCurrentFramebufferLayout(width, height, false);
+    }
+
+    void PollEvents() override {}
+    void MakeCurrent() override {}
+    void DoneCurrent() override {}
+    std::unique_ptr<Frontend::GraphicsContext> CreateSharedContext() const override {
+        return std::make_unique<MetalContext>();
+    }
+
+private:
+    CAMetalLayer* layer;
+};
+
+// Emulation thread
+
+std::thread emulation_thread;
+std::atomic<bool> stop_requested{false};
+std::atomic<bool> pause_requested{false};
+std::mutex pause_mutex;
+std::condition_variable pause_changed;
+/// Guards the window pointer, which the main thread uses for touches and size changes.
+std::mutex window_mutex;
+std::unique_ptr<EmuWindow_iOS> window;
+std::atomic<u64> running_title{0};
+
+NSString* DescribeResult(Core::System::ResultStatus result, const std::string& details) {
+    using Status = Core::System::ResultStatus;
+    switch (result) {
+    case Status::ErrorGetLoader:
+    case Status::ErrorLoader_ErrorInvalidFormat:
+        return Text(@"This file is not a supported game.", @"지원하지 않는 게임 파일입니다.");
+    case Status::ErrorLoader_ErrorEncrypted:
+        return Text(@"This game is encrypted and can't be decrypted.",
+                    @"암호화된 게임이라 열 수 없습니다.");
+    case Status::ErrorLoader_ErrorGbaTitle:
+        return Text(@"GBA Virtual Console titles are not supported.",
+                    @"GBA 버추얼 콘솔 게임은 지원하지 않습니다.");
+    case Status::ErrorSystemFiles:
+        return [NSString stringWithFormat:Text(@"A system file is missing: %@",
+                                               @"시스템 파일이 없습니다: %@"),
+                                          ToNSString(details)];
+    default:
+        return [NSString stringWithFormat:Text(@"The game stopped with error %u. %@",
+                                               @"오류 %u 때문에 게임이 멈췄습니다. %@"),
+                                          static_cast<unsigned>(result), ToNSString(details)];
+    }
+}
+
+NSString* RunGame(const std::string& path) {
+    using Status = Core::System::ResultStatus;
+    auto& system = Core::System::GetInstance();
+
+    FileUtil::SetCurrentRomPath(path);
+    u64 program_id{};
+    if (auto loader = Loader::GetLoader(path)) {
+        loader->ReadProgramId(program_id);
+        system.RegisterAppLoaderEarly(loader);
+    }
+    system.ApplySettings();
+    Settings::LogSettings();
+    Frontend::RegisterDefaultApplets(system);
+
+    const Status load_result = system.Load(*window, path);
+    if (load_result != Status::Success) {
+        return DescribeResult(load_result, system.GetStatusDetails());
+    }
+    SCOPE_EXIT({
+        running_title = 0;
+        system.Shutdown();
+    });
+    running_title = program_id;
+
+    system.GPU().ApplyPerProgramSettings(program_id);
+    system.GPU().Renderer().Rasterizer()->LoadDefaultDiskResources(stop_requested, nullptr);
+    system.RegisterCoreLoopThreadId();
+
+    while (!stop_requested) {
+        if (pause_requested) {
+            const float volume = Settings::values.volume.GetValue();
+            Settings::values.volume = 0.0f;
+            {
+                std::unique_lock lock{pause_mutex};
+                pause_changed.wait(lock, [] { return !pause_requested || stop_requested; });
+            }
+            Settings::values.volume = volume;
+            continue;
+        }
+        const Status result = system.RunLoop();
+        if (result == Status::Success) {
+            continue;
+        }
+        if (result == Status::ShutdownRequested) {
+            break;
+        }
+        if (result == Status::ErrorSavestate) {
+            LOG_ERROR(Frontend, "Save state error: {}", system.GetStatusDetails());
+            continue;
+        }
+        return DescribeResult(result, system.GetStatusDetails());
+    }
+    return nil;
+}
+
+LibRetro::Room::Config ToConfig(AZRoomConfig* config) {
+    LibRetro::Room::Config result;
+    result.address = ToString(config.address);
+    result.port = config.port > 0 && config.port <= 65535 ? static_cast<u16>(config.port) : 0;
+    result.nickname = ToString(config.nickname);
+    result.password = ToString(config.password);
+    return result;
+}
+
+} // Anonymous namespace
+
+@implementation AZGameInfo
+@end
+@implementation AZStateInfo
+@end
+@implementation AZSettings
+@end
+@implementation AZRoomConfig
+@end
+@implementation AZRoomStatus
+@end
+
+@implementation AZCore
+
++ (void)setUpWithDirectory:(NSString*)directory korean:(BOOL)korean {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        use_korean = korean;
+        setenv("MVK_CONFIG_LOG_LEVEL", "1", 1);
+
+        std::string path = ToString(directory);
+        if (!path.ends_with('/')) {
+            path += '/';
+        }
+        FileUtil::CreateFullPath(path);
+        FileUtil::SetUserPath(path);
+        Common::Log::Initialize();
+        Common::Log::Start();
+
+        for (const auto& service_module : Service::service_module_map) {
+            Settings::values.lle_modules.emplace(service_module.name, false);
+        }
+        // iOS doesn't let normal apps generate code at run time.
+        Settings::values.use_cpu_jit = false;
+        Settings::values.use_fastinterp = true;
+        Settings::values.use_shader_jit = false;
+        Settings::values.graphics_api = Settings::GraphicsAPI::Vulkan;
+        SetUpInput();
+
+        LibRetro::Room::SetKorean(korean);
+        LibRetro::Room::Init();
+    });
+}
+
++ (nullable AZGameInfo*)infoForGameAtPath:(NSString*)path {
+    const auto loader = Loader::GetLoader(ToString(path));
+    if (!loader) {
+        return nil;
+    }
+    AZGameInfo* info = [[AZGameInfo alloc] init];
+    info.title = path.lastPathComponent.stringByDeletingPathExtension;
+    info.publisher = @"";
+
+    std::vector<u8> data;
+    if (loader->ReadIcon(data) == Loader::ResultStatus::Success && Loader::IsValidSMDH(data)) {
+        Loader::SMDH smdh{};
+        std::memcpy(&smdh, data.data(), sizeof(smdh));
+        const auto language = use_korean ? Loader::SMDH::TitleLanguage::Korean
+                                         : Loader::SMDH::TitleLanguage::English;
+        const auto& title = smdh.titles[static_cast<std::size_t>(language)];
+        const auto read = [](const auto& text) {
+            const auto end = std::find(text.begin(), text.end(), u'\0');
+            return ToNSString(Common::UTF16ToUTF8(std::u16string(text.begin(), end)));
+        };
+        if (NSString* name = read(title.short_title); name.length > 0) {
+            info.title = name;
+        }
+        info.publisher = read(title.publisher);
+    }
+    return info;
+}
+
++ (void)applySettings:(AZSettings*)settings {
+    Settings::values.resolution_factor = static_cast<u32>(std::clamp<NSInteger>(settings.resolution, 1, 10));
+    Settings::values.region_value = static_cast<s32>(settings.region);
+    Settings::values.is_new_3ds = settings.new3DS;
+    Settings::values.async_shader_compilation = settings.asyncShaders;
+    Settings::values.frame_limit = settings.frameLimit ? 100.0 : 0.0;
+    Settings::values.volume = std::clamp(settings.volume, 0.0f, 1.0f);
+
+    auto& system = Core::System::GetInstance();
+    if (system.IsPoweredOn()) {
+        system.ApplySettings();
+    } else {
+        // The console language is part of the emulated system's own configuration.
+        const auto config = Service::CFG::GetModule(system);
+        config->SetSystemLanguage(static_cast<Service::CFG::SystemLanguage>(settings.language));
+        config->UpdateConfigNANDSavegame();
+    }
+}
+
++ (void)startGameAtPath:(NSString*)path
+                  layer:(CAMetalLayer*)layer
+                  width:(NSInteger)width
+                 height:(NSInteger)height
+                stopped:(void (^)(NSString* _Nullable error))stopped {
+    [self stop];
+
+    AVAudioSession* session = AVAudioSession.sharedInstance;
+    [session setCategory:AVAudioSessionCategoryAmbient error:nil];
+    [session setActive:YES error:nil];
+
+    stop_requested = false;
+    pause_requested = false;
+    {
+        std::scoped_lock lock{window_mutex};
+        window = std::make_unique<EmuWindow_iOS>(layer, static_cast<unsigned>(width),
+                                                 static_cast<unsigned>(height));
+    }
+
+    emulation_thread = std::thread([rom = ToString(path), stopped] {
+        pthread_setname_np("Emulation");
+        pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+        @autoreleasepool {
+            NSString* error = RunGame(rom);
+            {
+                std::scoped_lock lock{window_mutex};
+                window.reset();
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                stopped(error);
+            });
+        }
+    });
+}
+
++ (void)resizeToWidth:(NSInteger)width height:(NSInteger)height {
+    std::scoped_lock lock{window_mutex};
+    if (!window) {
+        return;
+    }
+    window->Resize(static_cast<unsigned>(width), static_cast<unsigned>(height));
+    if (running_title != 0 || Core::System::GetInstance().IsPoweredOn()) {
+        Core::System::GetInstance().GPU().Renderer().NotifySurfaceChanged(false);
+    }
+}
+
++ (void)setPaused:(BOOL)paused {
+    {
+        std::scoped_lock lock{pause_mutex};
+        pause_requested = paused;
+    }
+    pause_changed.notify_all();
+}
+
++ (void)stop {
+    {
+        std::scoped_lock lock{pause_mutex};
+        stop_requested = true;
+    }
+    pause_changed.notify_all();
+    if (emulation_thread.joinable()) {
+        emulation_thread.join();
+    }
+    for (auto& state : button_states) {
+        state = false;
+    }
+    circle_pad_x = 0.0f;
+    circle_pad_y = 0.0f;
+}
+
++ (void)setButton:(NSInteger)button pressed:(BOOL)pressed {
+    if (button >= 0 && button < Settings::NativeButton::NumButtons) {
+        button_states[button] = pressed;
+    }
+}
+
++ (void)setCirclePadX:(float)x y:(float)y {
+    circle_pad_x = x;
+    circle_pad_y = y;
+}
+
++ (void)touchAtX:(NSInteger)x y:(NSInteger)y {
+    std::scoped_lock lock{window_mutex};
+    if (window) {
+        window->TouchPressed(static_cast<unsigned>(std::max<NSInteger>(x, 0)),
+                             static_cast<unsigned>(std::max<NSInteger>(y, 0)));
+    }
+}
+
++ (void)releaseTouch {
+    std::scoped_lock lock{window_mutex};
+    if (window) {
+        window->TouchReleased();
+    }
+}
+
++ (void)swapScreens {
+    Settings::values.swap_screen = !Settings::values.swap_screen.GetValue();
+    std::scoped_lock lock{window_mutex};
+    if (window) {
+        const auto& layout = window->GetFramebufferLayout();
+        window->Resize(layout.width, layout.height);
+    }
+}
+
++ (NSArray<AZStateInfo*>*)states {
+    NSMutableArray<AZStateInfo*>* result = [NSMutableArray array];
+    if (running_title == 0) {
+        return result;
+    }
+    for (const auto& state : Core::ListSaveStates(running_title, 0)) {
+        AZStateInfo* info = [[AZStateInfo alloc] init];
+        info.slot = state.slot;
+        info.date = [NSDate dateWithTimeIntervalSince1970:static_cast<double>(state.time)];
+        [result addObject:info];
+    }
+    return result;
+}
+
++ (nullable NSString*)saveState:(NSInteger)slot {
+    const bool sent = Core::System::GetInstance().SendSignal(Core::System::Signal::Save,
+                                                             static_cast<u32>(slot));
+    return sent ? nil : Text(@"Try again in a moment.", @"잠시 뒤 다시 시도하세요.");
+}
+
++ (nullable NSString*)loadState:(NSInteger)slot {
+    if (LibRetro::Room::IsConnected()) {
+        return Text(@"States can't be loaded while you are in a room.",
+                    @"방에 있는 동안에는 불러올 수 없습니다.");
+    }
+    const bool sent = Core::System::GetInstance().SendSignal(Core::System::Signal::Load,
+                                                             static_cast<u32>(slot));
+    return sent ? nil : Text(@"Try again in a moment.", @"잠시 뒤 다시 시도하세요.");
+}
+
++ (AZRoomConfig*)roomConfig {
+    const auto config = LibRetro::Room::LoadConfig();
+    AZRoomConfig* result = [[AZRoomConfig alloc] init];
+    result.address = ToNSString(config.address);
+    result.port = config.port;
+    result.nickname = ToNSString(config.nickname);
+    result.password = ToNSString(config.password);
+    return result;
+}
+
++ (nullable NSString*)joinRoom:(AZRoomConfig*)config {
+    const auto converted = ToConfig(config);
+    LibRetro::Room::SaveConfig(converted);
+    return ToError(LibRetro::Room::Join(converted));
+}
+
++ (nullable NSString*)createRoom:(AZRoomConfig*)config
+                            name:(NSString*)name
+                      maxMembers:(NSInteger)maxMembers {
+    const auto converted = ToConfig(config);
+    LibRetro::Room::SaveConfig(converted);
+    return ToError(LibRetro::Room::Create(converted, ToString(name), static_cast<u32>(maxMembers)));
+}
+
++ (void)leaveRoom {
+    LibRetro::Room::Leave();
+}
+
++ (void)sendChat:(NSString*)message {
+    LibRetro::Room::SendChat(ToString(message));
+}
+
++ (AZRoomStatus*)roomStatus {
+    const auto status = LibRetro::Room::GetStatus();
+    NSMutableArray<NSString*>* nicknames = [NSMutableArray array];
+    NSMutableArray<NSString*>* games = [NSMutableArray array];
+    NSMutableArray<NSString*>* chat = [NSMutableArray array];
+    for (const auto& member : status.members) {
+        [nicknames addObject:ToNSString(member.nickname)];
+        [games addObject:ToNSString(member.game)];
+    }
+    for (const auto& line : status.chat) {
+        [chat addObject:ToNSString(line)];
+    }
+    AZRoomStatus* result = [[AZRoomStatus alloc] init];
+    result.connected = status.connected;
+    result.hosting = status.hosting;
+    result.name = ToNSString(status.room_name);
+    result.slots = status.member_slots;
+    result.nicknames = nicknames;
+    result.games = games;
+    result.chat = chat;
+    return result;
+}
+
+@end

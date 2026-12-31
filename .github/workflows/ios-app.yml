@@ -1,0 +1,101 @@
+name: ios-app
+
+# Builds the dedicated iOS app as an unsigned IPA for sideloading. The errors of a failed build are
+# stored in the "ios-app-log-*" branches.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["feature/ios-app"]
+    paths-ignore: [".github/workflows/ios-app-preview.yml", "src/ios/app/PreviewCore.swift"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-app
+  cancel-in-progress: true
+
+jobs:
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26-intel, macos-26]
+    runs-on: ${{ matrix.runner }}
+    env:
+      BUILD_DIR: build/ios-app
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 1G
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Restore compiler cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .ccache
+          key: ios-app-${{ matrix.runner }}-${{ github.run_id }}
+          restore-keys: ios-app-${{ matrix.runner }}-
+      - name: Install ccache
+        env:
+          VERSION: 4.14.4
+          SHA256: de1429cbcd37d761c5b01153aa99f6f7df7b9a6796d0bd6661bea72782954c72
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "https://github.com/ccache/ccache/releases/download/v$VERSION/ccache-$VERSION-darwin.tar.gz"
+          echo "$SHA256  ccache-$VERSION-darwin.tar.gz" | shasum -a 256 -c -
+          tar -xzf "ccache-$VERSION-darwin.tar.gz"
+          dirname "$(find "$PWD" -name ccache -type f -perm +111 | head -1)" >> "$GITHUB_PATH"
+      - name: Configure
+        run: |
+          mkdir -p log && set -o pipefail
+          cmake . -B $BUILD_DIR -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_SYSTEM_NAME=iOS -DIOS=ON \
+            -DCMAKE_C_FLAGS=-DIOS -DCMAKE_CXX_FLAGS=-DIOS \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 \
+            -DCITRA_USE_PRECOMPILED_HEADERS=OFF -DCITRA_WARNINGS_AS_ERRORS=OFF -DENABLE_OPT=OFF \
+            -DENABLE_QT=OFF -DENABLE_SDL2=OFF -DENABLE_OPENAL=OFF -DENABLE_WEB_SERVICE=OFF \
+            -DENABLE_SCRIPTING=OFF -DENABLE_GDBSTUB=OFF -DENABLE_LTO=OFF \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            2>&1 | tee log/configure.log
+      - name: Build
+        run: |
+          set -o pipefail
+          cmake --build $BUILD_DIR --target crossplay -- -k 40 2>&1 | tee log/build.log
+      - name: Save compiler cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache
+          key: ios-app-${{ matrix.runner }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Package
+        run: |
+          app=Payload/Crossplay.app
+          mkdir -p $app
+          binary=$(find $BUILD_DIR -type f -name Crossplay -perm +111 | head -1)
+          cp "$binary" $app/Crossplay
+          nm -gU $app/Crossplay | grep -q _vkGetInstanceProcAddr
+          strip -x $app/Crossplay
+          cp src/ios/app/Info.plist $app/
+          cp -R src/ios/app/ko.lproj src/ios/app/en.lproj $app/
+          codesign --force --sign - $app
+          otool -L $app/Crossplay
+          zip -qry Crossplay.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Crossplay-${{ matrix.runner }}
+          path: Crossplay.ipa
+          compression-level: 0
+          if-no-files-found: error
+      - name: Store the log of a failure
+        if: failure()
+        run: |
+          mkdir -p log/out
+          tail -60 log/configure.log > log/out/configure.txt || true
+          grep -nE -A6 'error:|Undefined symbols|ld: |FAILED:' log/build.log | cut -c1-600 | head -600 > log/out/errors.txt || true
+          tail -40 log/build.log > log/out/tail.txt || true
+          cd log/out && git init -q -b "ios-app-log-${{ matrix.runner }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -qm "Log of $GITHUB_SHA"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" "ios-app-log-${{ matrix.runner }}"
