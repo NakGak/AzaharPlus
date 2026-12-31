@@ -1,0 +1,9 @@
+1698:FAILED: [code=1] src/ios/CMakeFiles/crossplay.dir/native/AZCore.mm.o 
+1699-/usr/bin/clang++ -DBOOST_ALL_NO_LIB -DBOOST_ASIO_DISABLE_CONCEPTS -DBOOST_DATE_TIME_NO_LIB -DBOOST_ERROR_CODE_HEADER_ONLY -DBOOST_NO_CXX98_FUNCTION_BASE -DBOOST_REGEX_NO_LIB -DBOOST_SYSTEM_NO_LIB -DCRYPTOPP_ARM_ACLE_HEADER=1 -DCRYPTOPP_ARM_NEON_HEADER=1 -DCRYPTOPP_DISABLE_ARM_CRC32=1 -DCRYPTOPP_DISABLE_ARM_PMULL=1 -DENABLE_BUILTIN_KEYBLOB -DENABLE_SOFTWARE_RENDERER -DENABLE_VULKAN -DHAVE_FASTINTERP -DMICROPROFILE_ENABLED=0 -DNDEBUG -I/Users/runner/work/AzaharPlus/AzaharPlus/src/. -I/Users/runner/work/AzaharPlus/AzaharPlus/build/ios-app/src -I/Users/runner/work/AzaharPlus/AzaharPlus/extern
+1700:/Users/runner/work/AzaharPlus/AzaharPlus/src/ios/native/AZCore.mm:421:30: error: too few arguments to function call, expected 2, have 1
+1701-  421 |     if (loader->ReadIcon(data) == Loader::ResultStatus::Success && Loader::IsValidSMDH(data)) {
+1702-      |         ~~~~~~~~~~~~~~~~     ^
+1703-/Users/runner/work/AzaharPlus/AzaharPlus/src/./core/loader/loader.h:199:26: note: 'ReadIcon' declared here
+1704-  199 |     virtual ResultStatus ReadIcon([[maybe_unused]] std::vector<u8>& buffer,
+1705-      |                          ^                         ~~~~~~~~~~~~~~~~~~~~~~~~
+1706-  200 |                                   [[maybe_unused]] bool prefer_update_icon) {

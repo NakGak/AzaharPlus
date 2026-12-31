@@ -1,0 +1,40 @@
+[1671/1699] Building CXX object src/core/CMakeFiles/citra_core.dir/savestate.cpp.o
+[1672/1699] Building CXX object src/core/CMakeFiles/citra_core.dir/tracer/recorder.cpp.o
+[1673/1699] Building CXX object src/core/CMakeFiles/citra_core.dir/system_titles.cpp.o
+[1674/1699] Building CXX object src/core/CMakeFiles/citra_core.dir/arm/dynarmic/arm_dynarmic_cp15.cpp.o
+[1675/1699] Building CXX object src/core/CMakeFiles/citra_core.dir/arm/dynarmic/arm_dynarmic.cpp.o
+[1676/1699] Building CXX object src/core/CMakeFiles/citra_core.dir/zip_pass.cpp.o
+[1677/1699] Building CXX object src/core/CMakeFiles/citra_core.dir/arm/dynarmic/arm_exclusive_monitor.cpp.o
+[1678/1699] Building CXX object src/core/CMakeFiles/citra_core.dir/arm/dynarmic/arm_tick_counts.cpp.o
+[1679/1699] Building CXX object src/core/CMakeFiles/citra_core.dir/__/common/apple_authorization.cpp.o
+[1680/1699] Building CXX object src/core/CMakeFiles/citra_core.dir/arm/fastinterp/fastinterp.cpp.o
+[1681/1699] Building CXX object src/core/CMakeFiles/citra_core.dir/arm/fastinterp/fastinterp_decode.cpp.o
+[1682/1699] Building CXX object src/core/CMakeFiles/citra_core.dir/__/common/apple_utils.cpp.o
+[1683/1699] Building CXX object externals/glslang/glslang/CMakeFiles/glslang.dir/__/SPIRV/SpvBuilder.cpp.o
+[1684/1699] Building OBJCXX object src/core/CMakeFiles/citra_core.dir/__/common/apple_utils.mm.o
+[1685/1699] Building CXX object externals/glslang/glslang/CMakeFiles/glslang.dir/__/SPIRV/GlslangToSpv.cpp.o
+[1686/1699] Linking CXX static library externals/glslang/glslang/libglslang.a
+[1687/1699] Linking CXX static library src/input_common/libinput_common.a
+[1688/1699] Linking CXX static library src/network/libnetwork.a
+[1689/1699] Linking CXX static library src/audio_core/libaudio_core.a
+[1690/1699] Linking CXX static library src/video_core/libvideo_core.a
+[1691/1699] Linking CXX static library src/core/libcitra_core.a
+[1692/1699] Compiling the Swift screens
+[1693/1699] Building CXX object src/ios/CMakeFiles/crossplay.dir/__/common/apple_utils.cpp.o
+[1694/1699] Building C object src/ios/CMakeFiles/crossplay.dir/native/moltenvk_link.c.o
+[1695/1699] Building CXX object src/ios/CMakeFiles/crossplay.dir/__/common/apple_authorization.cpp.o
+[1696/1699] Building OBJCXX object src/ios/CMakeFiles/crossplay.dir/__/common/apple_utils.mm.o
+[1697/1699] Building OBJCXX object src/ios/CMakeFiles/crossplay.dir/native/AZCore.mm.o
+FAILED: [code=1] src/ios/CMakeFiles/crossplay.dir/native/AZCore.mm.o 
+/usr/bin/clang++ -DBOOST_ALL_NO_LIB -DBOOST_ASIO_DISABLE_CONCEPTS -DBOOST_DATE_TIME_NO_LIB -DBOOST_ERROR_CODE_HEADER_ONLY -DBOOST_NO_CXX98_FUNCTION_BASE -DBOOST_REGEX_NO_LIB -DBOOST_SYSTEM_NO_LIB -DCRYPTOPP_ARM_ACLE_HEADER=1 -DCRYPTOPP_ARM_NEON_HEADER=1 -DCRYPTOPP_DISABLE_ARM_CRC32=1 -DCRYPTOPP_DISABLE_ARM_PMULL=1 -DENABLE_BUILTIN_KEYBLOB -DENABLE_SOFTWARE_RENDERER -DENABLE_VULKAN -DHAVE_FASTINTERP -DMICROPROFILE_ENABLED=0 -DNDEBUG -I/Users/runner/work/AzaharPlus/AzaharPlus/src/. -I/Users/runner/work/AzaharPlus/AzaharPlus/build/ios-app/src -I/Users/runner/work/AzaharPlus/AzaharPlus/externals/fmt/include -I/Users/runner/work/AzaharPlus/AzaharPlus/externals/./microprofile -I/Users/runner/work/AzaharPlus/AzaharPlus/externals/boost -I/Users/runner/work/AzaharPlus/AzaharPlus/externals/xxHash/cmake_unofficial/.. -I/Users/runner/work/AzaharPlus/AzaharPlus/externals/./dds-ktx -I/Users/runner/work/AzaharPlus/AzaharPlus/externals/oaknut/include -I/Users/runner/work/AzaharPlus/AzaharPlus/externals/cryptopp/include -F/Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk/System/Library/Frameworks -x objective-c++ -O3 -DNDEBUG -std=gnu++2a -arch arm64 -isysroot /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk -miphoneos-version-min=15.0 -Wall -Wno-unused-command-line-argument -fstack-protector-strong -Wp,-D_GLIBCXX_ASSERTIONS -fstack-clash-protection -w -fobjc-arc -MD -MT src/ios/CMakeFiles/crossplay.dir/native/AZCore.mm.o -MF src/ios/CMakeFiles/crossplay.dir/native/AZCore.mm.o.d -o src/ios/CMakeFiles/crossplay.dir/native/AZCore.mm.o -c /Users/runner/work/AzaharPlus/AzaharPlus/src/ios/native/AZCore.mm
+/Users/runner/work/AzaharPlus/AzaharPlus/src/ios/native/AZCore.mm:421:30: error: too few arguments to function call, expected 2, have 1
+  421 |     if (loader->ReadIcon(data) == Loader::ResultStatus::Success && Loader::IsValidSMDH(data)) {
+      |         ~~~~~~~~~~~~~~~~     ^
+/Users/runner/work/AzaharPlus/AzaharPlus/src/./core/loader/loader.h:199:26: note: 'ReadIcon' declared here
+  199 |     virtual ResultStatus ReadIcon([[maybe_unused]] std::vector<u8>& buffer,
+      |                          ^                         ~~~~~~~~~~~~~~~~~~~~~~~~
+  200 |                                   [[maybe_unused]] bool prefer_update_icon) {
+      |                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+1 error generated.
+[1698/1699] Building CXX object src/ios/CMakeFiles/crossplay.dir/__/citra_libretro/room_client.cpp.o
+ninja: build stopped: cannot make progress due to previous errors.
