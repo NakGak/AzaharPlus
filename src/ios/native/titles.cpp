@@ -73,8 +73,8 @@ std::string GetVersion(u64 title_id) {
             Loader::ResultStatus::Success) {
         return "";
     }
-    const u16 version = metadata.GetTitleVersion();
-    return fmt::format("{}.{}.{}", version >> 10, version >> 4 & 0x3f, version & 0xf);
+    // Games show a version of their own, which can't be calculated from this number.
+    return fmt::format("v{}", metadata.GetTitleVersion());
 }
 
 Kind GetKind(const std::string& path) {

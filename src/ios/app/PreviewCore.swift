@@ -16,7 +16,7 @@ final class PreviewCore: EmulatorCore {
 
     func games() -> [Game] {
         [Game(id: "1", title: "Sample Adventure", detail: "Homebrew · CCI", url: nil,
-              updateVersion: "1.4.0", addOnVersion: "1.0.0"),
+              updateVersion: "v7168", addOnVersion: "v0"),
          Game(id: "2", title: "Local Wireless Demo", detail: "Homebrew · 3DSX", url: nil),
          Game(id: "3", title: "Puzzle Sample", detail: "Homebrew · CIA", url: nil, isInstalled: true)]
     }

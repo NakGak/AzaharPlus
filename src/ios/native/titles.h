@@ -23,7 +23,7 @@ std::vector<std::string> ListGames();
 
 bool IsInstalled(u64 title_id);
 
-/// Returns something like "1.4.0", or nothing if the title isn't installed.
+/// Returns something like "v7168", or nothing if the title isn't installed.
 std::string GetVersion(u64 title_id);
 
 /// Returns what a CIA file contains. Bundles and compressed files are unknown.
