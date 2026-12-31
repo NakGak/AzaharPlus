@@ -82,19 +82,7 @@ struct EmulationView: View {
     }
 
     private var surface: some View {
-        GameSurface(game: game).overlay(alignment: .topLeading) {
-            if showSpeed, let performance = model.performance {
-                Text(verbatim: "\(performance.speed)% · \(performance.frameRate) FPS")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(.black.opacity(0.6), in: Capsule())
-                    .padding(4)
-                    .allowsHitTesting(false)
-            }
-        }
-        .overlay {
+        GameSurface(game: game).overlay {
             #if PREVIEW
             VStack(spacing: 0) {
                 Rectangle().fill(Color(white: 0.24)).overlay(Text("Top screen"))
@@ -105,6 +93,11 @@ struct EmulationView: View {
             .foregroundStyle(.white)
             .allowsHitTesting(false)
             #endif
+        }
+        .overlay(alignment: .topLeading) {
+            if showSpeed, let performance = model.performance {
+                PerformanceLabel(performance: performance)
+            }
         }
     }
 
@@ -311,5 +304,34 @@ private struct StatesView: View {
     private func finish(_ error: String?) {
         model.alert = error
         slots = model.core.states()
+    }
+}
+
+/// Shows the speed and what limits it.
+private struct PerformanceLabel: View {
+    let performance: Performance
+
+    private var limit: String {
+        performance.limit == 0 ? String(localized: "Max") : "\(performance.limit)%"
+    }
+
+    private func time(_ value: Double) -> String { String(format: "%.1f", value) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(verbatim: "\(performance.speed)% / \(limit) · \(performance.frameRate) FPS")
+            Text(verbatim: "C \(time(performance.processor)) · G \(time(performance.graphics))"
+                + " · D \(time(performance.display)) ms")
+            if performance.lowPowerMode {
+                Text("Low Power Mode is on").foregroundStyle(.yellow)
+            }
+        }
+        .font(.caption2.monospacedDigit())
+        .foregroundStyle(.white)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
+        .padding(4)
+        .allowsHitTesting(false)
     }
 }

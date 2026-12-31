@@ -237,10 +237,12 @@ void RendererVulkan::PrepareDraw(Frame* frame, const Layout::FramebufferLayout& 
 void RendererVulkan::RenderToWindow(PresentWindow& window, const Layout::FramebufferLayout& layout,
                                     bool flipped) {
 #ifdef IOS
-    // The display is always synchronized on iOS, so waiting for it would limit the game to the
-    // refresh rate. Leave out frames instead when the game may run faster.
+    // The display is always synchronized on iOS. MoltenVK waits for it while the submit mutex is
+    // held, which stops all other GPU work and limits the game to the refresh rate. Leave out
+    // repeated frames and those the display can't show when the game may run faster.
     if (const double limit = Settings::GetFrameLimit();
-        (limit == 0 || limit > 100) && window.IsBusy()) {
+        (limit == 0 || limit > 100) &&
+        (!Core::PerfStats::game_frames_updated || window.IsBusy())) {
         return;
     }
 #endif

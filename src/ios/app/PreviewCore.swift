@@ -35,7 +35,10 @@ final class PreviewCore: EmulatorCore {
     func saveState(_ slot: Int) -> String? { nil }
     func loadState(_ slot: Int) -> String? { nil }
     func swapScreens() {}
-    func performance() -> Performance? { Performance(speed: 100, frameRate: 30) }
+    func performance() -> Performance? { 
+        Performance(speed: 187, limit: 200, frameRate: 56, processor: 6.2, graphics: 1.4,
+                    display: 0.8, lowPowerMode: true)
+    }
     func applySettings() {}
     func roomConfig() -> RoomConfig { RoomConfig(address: "192.168.0.10", nickname: "iPhone1") }
     func joinRoom(_ config: RoomConfig) async -> String? {

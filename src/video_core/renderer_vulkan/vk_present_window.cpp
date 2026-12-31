@@ -245,8 +245,20 @@ void PresentWindow::RecreateFrame(Frame* frame, u32 width, u32 height) {
 }
 
 bool PresentWindow::IsBusy() {
-    std::scoped_lock lock{free_mutex};
-    return free_queue.empty();
+    // Slightly longer than a refresh at 60 Hz, so that there is always an image available.
+    constexpr auto min_interval = std::chrono::milliseconds{18};
+    const auto now = std::chrono::steady_clock::now();
+    if (now - last_present_time < min_interval) {
+        return true;
+    }
+    {
+        std::scoped_lock lock{free_mutex};
+        if (free_queue.size() < swap_chain.size()) {
+            return true;
+        }
+    }
+    last_present_time = now;
+    return false;
 }
 
 Frame* PresentWindow::GetRenderFrame() {

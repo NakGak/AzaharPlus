@@ -208,6 +208,9 @@ std::atomic<u64> running_title{0};
 std::atomic<int> requested_speed{100};
 std::atomic<double> current_speed{0};
 std::atomic<double> current_frame_rate{0};
+std::atomic<double> processor_time{0};
+std::atomic<double> graphics_time{0};
+std::atomic<double> display_time{0};
 
 /// The systems in a room have to run at the same speed.
 void UpdateSpeedLimit() {
@@ -398,6 +401,10 @@ NSString* RunGameUnguarded(const std::string& path) {
             const auto stats = system.GetAndResetPerfStats();
             current_speed = stats.emulation_speed * 100.0;
             current_frame_rate = stats.game_fps;
+            processor_time =
+                (stats.time_remaining + stats.time_hle_svc + stats.time_hle_ipc) * 1000.0;
+            graphics_time = stats.time_gpu * 1000.0;
+            display_time = stats.time_swap * 1000.0;
         }
         if (pause_requested) {
             const float volume = Settings::values.volume.GetValue();
@@ -699,6 +706,22 @@ LibRetro::Room::Config ToConfig(AZRoomConfig* config) {
 
 + (double)currentFrameRate {
     return current_frame_rate;
+}
+
++ (double)speedLimit {
+    return Settings::GetFrameLimit();
+}
+
++ (double)processorTime {
+    return processor_time;
+}
+
++ (double)graphicsTime {
+    return graphics_time;
+}
+
++ (double)displayTime {
+    return display_time;
 }
 
 + (void)setButton:(NSInteger)button pressed:(BOOL)pressed {

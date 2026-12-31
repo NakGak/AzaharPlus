@@ -3,6 +3,7 @@
 // Refer to the misc/licenses/gplv2.txt file included.
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <mutex>
 #include <queue>
@@ -43,7 +44,8 @@ public:
     /// Waits for all queued frames to finish presenting.
     void WaitPresent();
 
-    /// Returns true if GetRenderFrame() would have to wait for the display.
+    /// Returns true if presenting a frame now might have to wait for the display. Otherwise the
+    /// caller is expected to present one.
     bool IsBusy();
 
     /// Returns the last used render frame.
@@ -90,6 +92,7 @@ private:
     vk::RenderPass present_renderpass;
     std::vector<Frame> swap_chain;
     std::queue<Frame*> free_queue;
+    std::chrono::steady_clock::time_point last_present_time{};
     std::queue<Frame*> present_queue;
     std::condition_variable free_cv;
     std::condition_variable recreate_surface_cv;

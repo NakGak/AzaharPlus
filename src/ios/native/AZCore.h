@@ -112,6 +112,12 @@ typedef NS_ENUM(NSInteger, AZTitleKind) {
 /// The speed in percent and the frames per second of the last second, or 0 if no game is running.
 + (double)currentSpeed NS_SWIFT_NAME(currentSpeed());
 + (double)currentFrameRate NS_SWIFT_NAME(currentFrameRate());
+/// The speed the game is limited to in percent, or 0 if it isn't limited.
++ (double)speedLimit NS_SWIFT_NAME(speedLimit());
+/// The time in ms a frame of the console (1/60 s) took on average, split by what it was used for.
++ (double)processorTime NS_SWIFT_NAME(processorTime());
++ (double)graphicsTime NS_SWIFT_NAME(graphicsTime());
++ (double)displayTime NS_SWIFT_NAME(displayTime());
 
 /// The number is a value of Settings::NativeButton.
 + (void)setButton:(NSInteger)button pressed:(BOOL)pressed NS_SWIFT_NAME(setButton(_:pressed:));

@@ -220,8 +220,12 @@ final class NativeCore: EmulatorCore {
 
     func performance() -> Performance? {
         let speed = AZCore.currentSpeed()
-        return speed > 0 ? Performance(speed: Int(speed.rounded()),
-                                       frameRate: Int(AZCore.currentFrameRate().rounded())) : nil
+        guard speed > 0 else { return nil }
+        return Performance(speed: Int(speed.rounded()), limit: Int(AZCore.speedLimit()),
+                           frameRate: Int(AZCore.currentFrameRate().rounded()),
+                           processor: AZCore.processorTime(), graphics: AZCore.graphicsTime(),
+                           display: AZCore.displayTime(),
+                           lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled)
     }
 
     func applySettings() {

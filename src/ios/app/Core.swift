@@ -23,7 +23,14 @@ enum GamePart {
 struct Performance: Equatable {
     /// In percent of the real console
     var speed: Int
+    /// 0 means as fast as possible.
+    var limit: Int
     var frameRate: Int
+    /// In ms for each frame of the console, which has 16.7 ms at normal speed.
+    var processor: Double
+    var graphics: Double
+    var display: Double
+    var lowPowerMode: Bool
 }
 
 /// The choices for the game speed in percent. 0 means as fast as possible.
