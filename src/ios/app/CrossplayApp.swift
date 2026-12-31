@@ -1,0 +1,51 @@
+// Copyright Citra Emulator Project / Azahar Emulator Project
+// Licensed under GPLv2 or any later version
+// Refer to the license.txt file included.
+
+import SwiftUI
+
+@main
+struct CrossplayApp: App {
+    @StateObject private var model: AppModel
+    @State private var tab: String
+
+    init() {
+        // "-screen <name>" opens a screen directly, for the simulator screenshots.
+        let screen = UserDefaults.standard.string(forKey: "screen") ?? "library"
+        #if PREVIEW
+        let model = AppModel(core: PreviewCore(inRoom: screen == "room"))
+        #else
+        let model = AppModel(core: NativeCore.shared)
+        #endif
+        if ["game", "menu"].contains(screen) {
+            model.running = model.games.first
+        }
+        _model = StateObject(wrappedValue: model)
+        _tab = State(initialValue: ["multiplayer", "room"].contains(screen) ? "multiplayer"
+                     : screen == "settings" ? "settings" : "library")
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            TabView(selection: $tab) {
+                LibraryView()
+                    .tabItem { Label("Games", systemImage: "square.grid.2x2") }.tag("library")
+                NavigationStack { MultiplayerView() }
+                    .tabItem { Label("Multiplayer", systemImage: "person.2") }.tag("multiplayer")
+                    .badge(model.room.connected ? model.room.members.count : 0)
+                NavigationStack { SettingsView() }
+                    .tabItem { Label("Settings", systemImage: "gearshape") }.tag("settings")
+            }
+            .fullScreenCover(item: $model.running) { game in
+                EmulationView(game: game).environmentObject(model)
+            }
+            .alert("Error", isPresented: Binding(get: { model.alert != nil },
+                                                 set: { if !$0 { model.alert = nil } })) {
+                Button("OK") {}
+            } message: {
+                Text(model.alert ?? "")
+            }
+            .environmentObject(model)
+        }
+    }
+}

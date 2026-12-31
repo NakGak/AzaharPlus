@@ -1,0 +1,243 @@
+// Copyright Citra Emulator Project / Azahar Emulator Project
+// Licensed under GPLv2 or any later version
+// Refer to the license.txt file included.
+
+import SwiftUI
+
+struct EmulationView: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.scenePhase) private var scenePhase
+    let game: Game
+    @State private var showingMenu = UserDefaults.standard.string(forKey: "screen") == "menu"
+    @State private var showingRoom = false
+
+    var body: some View {
+        GeometryReader { geometry in
+            let portrait = geometry.size.height > geometry.size.width
+            ZStack {
+                Color.black.ignoresSafeArea()
+                if portrait {
+                    VStack(spacing: 0) {
+                        // Both screens stacked: 400x240 above 320x240.
+                        surface.aspectRatio(400 / 480, contentMode: .fit)
+                            .frame(maxHeight: geometry.size.height * 0.56)
+                        TouchControls(core: model.core, portrait: true)
+                    }
+                } else {
+                    surface.aspectRatio(400 / 480, contentMode: .fit)
+                    TouchControls(core: model.core, portrait: false)
+                }
+            }
+            .overlay(alignment: .bottom) { bottomBar }
+        }
+        .persistentSystemOverlays(.hidden)
+        .statusBarHidden()
+        .sheet(isPresented: $showingMenu) {
+            GameMenuView(game: game).environmentObject(model)
+        }
+        .sheet(isPresented: $showingRoom) {
+            NavigationStack {
+                MultiplayerView().toolbar { Button("Done") { showingRoom = false } }
+            }
+            .environmentObject(model)
+        }
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        .onChange(of: scenePhase) { phase in model.core.setPaused(phase != .active) }
+    }
+
+    private var surface: some View {
+        GameSurface(game: game).overlay {
+            #if PREVIEW
+            VStack(spacing: 0) {
+                Rectangle().fill(Color(white: 0.24)).overlay(Text("Top screen"))
+                    .aspectRatio(400 / 240, contentMode: .fit)
+                Rectangle().fill(Color(white: 0.17)).overlay(Text("Touch screen"))
+                    .aspectRatio(320 / 240, contentMode: .fit)
+            }
+            .foregroundStyle(.white)
+            .allowsHitTesting(false)
+            #endif
+        }
+    }
+
+    private var bottomBar: some View {
+        HStack(spacing: 26) {
+            PadKey(core: model.core, button: .select, label: "SELECT", width: 72, height: 30)
+            Button { showingRoom = true } label: {
+                Image(systemName: model.room.connected ? "person.2.fill" : "person.2")
+                    .foregroundStyle(model.room.connected ? Color.green : Color.white)
+            }
+            .accessibilityLabel("Multiplayer")
+            Button { showingMenu = true } label: {
+                Image(systemName: "line.3.horizontal").foregroundStyle(.white)
+            }
+            .accessibilityLabel("Menu")
+            PadKey(core: model.core, button: .start, label: "START", width: 72, height: 30)
+        }
+        .font(.title3)
+        .padding(.bottom, 6)
+    }
+}
+
+/// The view the emulator draws into. It also forwards touches on the lower screen.
+private struct GameSurface: UIViewRepresentable {
+    @EnvironmentObject private var model: AppModel
+    let game: Game
+
+    final class SurfaceView: UIView {
+        override class var layerClass: AnyClass { CAMetalLayer.self }
+        var core: EmulatorCore?
+        var onFirstLayout: (() -> Void)?
+        private var trackedTouch: UITouch?
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard bounds.width > 0, bounds.height > 0 else { return }
+            let scale = window?.screen.scale ?? UIScreen.main.scale
+            layer.contentsScale = scale
+            if let start = onFirstLayout {
+                onFirstLayout = nil
+                start()
+            } else {
+                core?.resize(to: bounds.size, scale: scale)
+            }
+        }
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+            if trackedTouch == nil, let touch = touches.first {
+                trackedTouch = touch
+                core?.setTouch(touch.location(in: self))
+            }
+        }
+
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+            if let touch = trackedTouch, touches.contains(touch) {
+                core?.setTouch(touch.location(in: self))
+            }
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+            if let touch = trackedTouch, touches.contains(touch) {
+                trackedTouch = nil
+                core?.setTouch(nil)
+            }
+        }
+
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+            touchesEnded(touches, with: event)
+        }
+    }
+
+    func makeUIView(context: Context) -> SurfaceView {
+        let view = SurfaceView()
+        view.core = model.core
+        view.onFirstLayout = { [weak view, model, game] in
+            guard let view, let layer = view.layer as? CAMetalLayer else { return }
+            if let error = model.core.start(game, on: layer, size: view.bounds.size,
+                                            scale: layer.contentsScale) {
+                DispatchQueue.main.async {
+                    model.running = nil
+                    model.alert = error
+                }
+            }
+        }
+        return view
+    }
+
+    func updateUIView(_ view: SurfaceView, context: Context) {}
+}
+
+struct GameMenuView: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let game: Game
+    @State private var paused = false
+    @State private var confirmingExit = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Button { paused.toggle(); model.core.setPaused(paused) } label: {
+                        if paused {
+                            Label("Resume", systemImage: "play")
+                        } else {
+                            Label("Pause", systemImage: "pause")
+                        }
+                    }
+                    NavigationLink { StatesView() } label: {
+                        Label("Save states", systemImage: "square.and.arrow.down.on.square")
+                    }
+                    NavigationLink { MultiplayerView() } label: {
+                        Label("Multiplayer", systemImage: "person.2")
+                            .badge(model.room.connected ? model.room.members.count : 0)
+                    }
+                }
+                Section {
+                    Button { model.core.swapScreens(); dismiss() } label: {
+                        Label("Swap screens", systemImage: "arrow.up.arrow.down")
+                    }
+                    NavigationLink { SettingsView() } label: {
+                        Label("Settings", systemImage: "gearshape")
+                    }
+                }
+                Section {
+                    Button("Close game", role: .destructive) { confirmingExit = true }
+                }
+            }
+            .navigationTitle(game.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() } }
+            .confirmationDialog("Unsaved progress will be lost.", isPresented: $confirmingExit,
+                                titleVisibility: .visible) {
+                Button("Close game", role: .destructive) {
+                    model.core.stop()
+                    dismiss()
+                    model.running = nil
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+private struct StatesView: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var slots: [StateSlot] = []
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(slots) { slot in
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text("Slot \(slot.id)")
+                            if let date = slot.date {
+                                Text(date, format: .dateTime).font(.caption).foregroundStyle(.secondary)
+                            } else {
+                                Text("Empty").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        Button("Save") { finish(model.core.saveState(slot.id)) }
+                        Button("Load") { finish(model.core.loadState(slot.id)) }
+                            .disabled(slot.date == nil || model.room.connected)
+                    }
+                    .buttonStyle(.bordered)
+                }
+            } footer: {
+                if model.room.connected {
+                    Text("States can't be loaded while you are in a room.")
+                }
+            }
+        }
+        .navigationTitle("Save states")
+        .onAppear { slots = model.core.states() }
+    }
+
+    private func finish(_ error: String?) {
+        model.alert = error
+        slots = model.core.states()
+    }
+}

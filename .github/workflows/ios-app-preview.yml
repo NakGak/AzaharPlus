@@ -1,0 +1,58 @@
+name: ios-app-preview
+
+# Builds the screens of the iOS app with sample data, runs them in the simulator and stores
+# screenshots and the build log in the "ios-preview-*" branches, where they can be viewed anywhere.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["feature/ios-app"]
+    paths: ["src/ios/app/**", ".github/workflows/ios-app-preview.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-app-preview
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26-intel, macos-26]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          mkdir -p shots Crossplay.app
+          set -o pipefail
+          xcrun -sdk iphonesimulator swiftc -swift-version 5 -D PREVIEW -parse-as-library -Onone \
+            -target "$(uname -m)-apple-ios16.0-simulator" -module-name Crossplay \
+            -o Crossplay.app/Crossplay src/ios/app/*.swift 2>&1 | tee shots/build.log
+          cp src/ios/app/Info.plist Crossplay.app/
+          cp -R src/ios/app/ko.lproj src/ios/app/en.lproj Crossplay.app/
+          codesign --force --sign - Crossplay.app
+      - name: Take screenshots
+        run: |
+          device=$(xcrun simctl list devices available | grep -E '^ +iPhone 1[67] ' | tail -1 | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl boot "$device" && xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" Crossplay.app
+          for screen in library game menu multiplayer room settings; do
+            xcrun simctl terminate "$device" io.github.nakgak.crossplay 2>/dev/null || true
+            xcrun simctl launch "$device" io.github.nakgak.crossplay -screen $screen \
+              -AppleLanguages "(ko)" -AppleLocale ko_KR
+            sleep 8
+            xcrun simctl io "$device" screenshot "shots/$screen.png"
+          done
+      - name: Store the results
+        if: always()
+        run: |
+          echo "$GITHUB_SHA ${{ matrix.runner }} ${{ job.status }}" > shots/status.txt
+          cd shots && git init -q -b "ios-preview-${{ matrix.runner }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -qm "Preview of $GITHUB_SHA"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" "ios-preview-${{ matrix.runner }}"
