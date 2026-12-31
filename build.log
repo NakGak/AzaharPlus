@@ -1,0 +1,31 @@
+src/ios/app/Core.swift:237:25: warning: capture of 'core' with non-Sendable type 'any EmulatorCore' in a '@Sendable' closure [#SendableClosureCaptures]
+101 | /// Everything the screens need from the emulator. The app uses the native core; the preview build
+102 | /// uses `PreviewCore`, so that the screens can be checked without building the emulator.
+103 | protocol EmulatorCore: AnyObject {
+    |          `- note: protocol 'EmulatorCore' does not conform to the 'Sendable' protocol
+104 |     func games() -> [Game]
+105 |     /// Copies a game, or installs a CIA file. Must not be called on the main thread. Returns a
+    :
+235 |                 defer { if access { url.stopAccessingSecurityScopedResource() } }
+236 |                 continuation.resume(with: Result {
+237 |                     try core.add(url) { fraction in
+    |                         `- warning: capture of 'core' with non-Sendable type 'any EmulatorCore' in a '@Sendable' closure [#SendableClosureCaptures]
+238 |                         DispatchQueue.main.async { [weak self] in
+239 |                             if self?.importing?.name == name {
+
+[#SendableClosureCaptures]: <https://docs.swift.org/compiler/documentation/diagnostics/sendable-closure-captures>
+src/ios/app/LibraryView.swift:137:9: warning: stored property 'folder' of 'Sendable'-conforming struct 'SaveDocument' has non-Sendable type 'FileWrapper'
+135 | private struct SaveDocument: FileDocument {
+136 |     static let readableContentTypes: [UTType] = [.folder]
+137 |     let folder: FileWrapper
+    |         `- warning: stored property 'folder' of 'Sendable'-conforming struct 'SaveDocument' has non-Sendable type 'FileWrapper'
+138 | 
+139 |     init(folder: FileWrapper) { self.folder = folder }
+
+/Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator26.5.sdk/System/Library/Frameworks/Foundation.framework/Headers/NSFileWrapper.h:37:12: note: class 'FileWrapper' does not conform to the 'Sendable' protocol
+ 35 | 
+ 36 | API_AVAILABLE(macos(10.0), ios(4.0), watchos(2.0), tvos(9.0))
+ 37 | @interface NSFileWrapper : NSObject<NSSecureCoding>
+    |            `- note: class 'FileWrapper' does not conform to the 'Sendable' protocol
+ 38 | 
+ 39 | #pragma mark *** Initialization ***
