@@ -53,13 +53,17 @@ jobs:
           take() {
             name=$1; shift
             xcrun simctl terminate "$device" io.github.nakgak.crossplay 2>/dev/null || true
-            xcrun simctl launch "$device" io.github.nakgak.crossplay "$@" \
-              -AppleLanguages "(ko)" -AppleLocale ko_KR
+            for attempt in 1 2 3; do
+              xcrun simctl launch "$device" io.github.nakgak.crossplay "$@" \
+                -AppleLanguages "(ko)" -AppleLocale ko_KR >> shots/launch.txt 2>&1 && break
+              echo "$name: launch $attempt failed" >> shots/launch.txt
+              sleep 10
+            done
             # The game screen opens on top of the library, which takes a while on slow machines.
             sleep 12
             for attempt in 1 2 3; do
               sleep 5
-              xcrun simctl io "$device" screenshot "shots/$name.png"
+              xcrun simctl io "$device" screenshot "shots/$name.png" || continue
               [ "$(stat -f %z "shots/$name.png")" -gt 90000 ] && break
             done
           }
@@ -79,6 +83,7 @@ jobs:
       - name: Store the results
         if: always()
         run: |
+          cp ~/Library/Logs/DiagnosticReports/NakGakEMU* shots/ 2>/dev/null || true
           echo "$GITHUB_SHA ${{ matrix.device }} ${{ job.status }}" > shots/status.txt
           cd shots && git init -q -b "ios-preview-${{ matrix.device }}"
           git config user.name "github-actions[bot]"
