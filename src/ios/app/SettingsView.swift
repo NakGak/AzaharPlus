@@ -11,7 +11,8 @@ struct SettingsView: View {
     @AppStorage("region") private var region = -1
     @AppStorage("new3ds") private var new3DS = true
     @AppStorage("asyncShaders") private var asyncShaders = true
-    @AppStorage("frameLimit") private var frameLimit = true
+    @AppStorage("speed") private var speed = 100
+    @AppStorage("showSpeed") private var showSpeed = true
     @AppStorage("volume") private var volume = 1.0
     @AppStorage("microphone") private var microphone = false
     @AppStorage("padOpacity") private var padOpacity = 0.7
@@ -42,7 +43,14 @@ struct SettingsView: View {
                     ForEach(1..<5) { Text("\($0)x").tag($0) }
                 }
                 Toggle("Compile shaders in the background", isOn: $asyncShaders)
-                Toggle("Limit to normal speed", isOn: $frameLimit)
+            }
+            Section {
+                Picker("Speed", selection: $speed) {
+                    ForEach(GameSpeed.all, id: \.self) { Text(GameSpeed.label($0)).tag($0) }
+                }
+                Toggle("Show the current speed", isOn: $showSpeed)
+            } footer: {
+                Text("Rooms always run at normal speed.")
             }
             Section("Sound") {
                 LabeledContent("Volume") { Slider(value: $volume) }

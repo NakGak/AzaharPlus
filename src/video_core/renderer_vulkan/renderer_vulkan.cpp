@@ -236,6 +236,14 @@ void RendererVulkan::PrepareDraw(Frame* frame, const Layout::FramebufferLayout& 
 
 void RendererVulkan::RenderToWindow(PresentWindow& window, const Layout::FramebufferLayout& layout,
                                     bool flipped) {
+#ifdef IOS
+    // The display is always synchronized on iOS, so waiting for it would limit the game to the
+    // refresh rate. Leave out frames instead when the game may run faster.
+    if (const double limit = Settings::GetFrameLimit();
+        (limit == 0 || limit > 100) && window.IsBusy()) {
+        return;
+    }
+#endif
     if (!Settings::values.use_skip_duplicate_frames.GetValue() ||
         Core::PerfStats::game_frames_updated) {
         Frame* frame = window.GetRenderFrame();

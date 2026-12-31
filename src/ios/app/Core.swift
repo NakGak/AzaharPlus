@@ -20,6 +20,21 @@ enum GamePart {
     case game, update, addOn
 }
 
+struct Performance: Equatable {
+    /// In percent of the real console
+    var speed: Int
+    var frameRate: Int
+}
+
+/// The choices for the game speed in percent. 0 means as fast as possible.
+enum GameSpeed {
+    static let all = [100, 150, 200, 300, 0]
+
+    static func label(_ speed: Int) -> String {
+        speed == 0 ? String(localized: "Max") : "\((Double(speed) / 100).formatted())x"
+    }
+}
+
 /// A file that is being added to the library.
 struct ImportProgress: Equatable {
     var name: String
@@ -90,6 +105,8 @@ protocol EmulatorCore: AnyObject {
     func saveState(_ slot: Int) -> String?
     func loadState(_ slot: Int) -> String?
     func swapScreens()
+    /// Returns nil if no game is running.
+    func performance() -> Performance?
     func applySettings()
 
     func roomConfig() -> RoomConfig
@@ -111,13 +128,14 @@ final class AppModel: ObservableObject {
     @Published var notice: String?
     @Published var importing: ImportProgress?
     @Published var keyboard: KeyboardRequest?
+    @Published var performance: Performance?
 
     init(core: EmulatorCore) {
         self.core = core
         reload()
         room = core.roomStatus()
         Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refreshRoom() }
+            Task { @MainActor in self?.refresh() }
         }
     }
 
@@ -192,7 +210,11 @@ final class AppModel: ObservableObject {
         reload()
     }
 
-    private func refreshRoom() {
+    private func refresh() {
+        let current = running == nil ? nil : core.performance()
+        if current != performance {
+            performance = current
+        }
         let status = core.roomStatus()
         if status != room {
             room = status

@@ -205,6 +205,15 @@ std::condition_variable pause_changed;
 std::mutex window_mutex;
 std::unique_ptr<EmuWindow_iOS> window;
 std::atomic<u64> running_title{0};
+std::atomic<int> requested_speed{100};
+std::atomic<double> current_speed{0};
+std::atomic<double> current_frame_rate{0};
+
+/// The systems in a room have to run at the same speed.
+void UpdateSpeedLimit() {
+    Settings::values.frame_limit =
+        LibRetro::Room::IsConnected() ? 100.0 : static_cast<double>(requested_speed);
+}
 
 // Software keyboard
 
@@ -363,6 +372,8 @@ NSString* RunGameUnguarded(const std::string& path) {
     }
     SCOPE_EXIT({
         running_title = 0;
+        current_speed = 0;
+        current_frame_rate = 0;
         system.Shutdown();
     });
     running_title = program_id;
@@ -373,11 +384,20 @@ NSString* RunGameUnguarded(const std::string& path) {
     LOG_INFO(Frontend, "Running the game");
 
     const auto start = std::chrono::steady_clock::now();
+    auto last_update = start;
     while (!stop_requested) {
+        const auto now = std::chrono::steady_clock::now();
         // Writing every line at once is slow, but keeps the last ones if the game crashes early.
         if (Settings::values.instant_debug_log.GetValue() &&
-            std::chrono::steady_clock::now() - start > std::chrono::seconds{20}) {
+            now - start > std::chrono::seconds{20}) {
             Settings::values.instant_debug_log = false;
+        }
+        if (now - last_update > std::chrono::seconds{1}) {
+            last_update = now;
+            UpdateSpeedLimit();
+            const auto stats = system.GetAndResetPerfStats();
+            current_speed = stats.emulation_speed * 100.0;
+            current_frame_rate = stats.game_fps;
         }
         if (pause_requested) {
             const float volume = Settings::values.volume.GetValue();
@@ -584,7 +604,8 @@ LibRetro::Room::Config ToConfig(AZRoomConfig* config) {
     Settings::values.region_value = static_cast<s32>(settings.region);
     Settings::values.is_new_3ds = settings.new3DS;
     Settings::values.async_shader_compilation = settings.asyncShaders;
-    Settings::values.frame_limit = settings.frameLimit ? 100.0 : 0.0;
+    requested_speed = static_cast<int>(std::clamp<NSInteger>(settings.speed, 0, 1000));
+    UpdateSpeedLimit();
     Settings::values.volume = std::clamp(settings.volume, 0.0f, 1.0f);
 
     auto& system = Core::System::GetInstance();
@@ -670,6 +691,14 @@ LibRetro::Room::Config ToConfig(AZRoomConfig* config) {
     }
     circle_pad_x = 0.0f;
     circle_pad_y = 0.0f;
+}
+
++ (double)currentSpeed {
+    return current_speed;
+}
+
++ (double)currentFrameRate {
+    return current_frame_rate;
 }
 
 + (void)setButton:(NSInteger)button pressed:(BOOL)pressed {

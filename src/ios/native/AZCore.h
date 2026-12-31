@@ -39,7 +39,8 @@ typedef NS_ENUM(NSInteger, AZTitleKind) {
 @property(nonatomic) NSInteger region;
 @property(nonatomic) BOOL new3DS;
 @property(nonatomic) BOOL asyncShaders;
-@property(nonatomic) BOOL frameLimit;
+/// In percent, or 0 for as fast as possible. Rooms always run at 100.
+@property(nonatomic) NSInteger speed;
 @property(nonatomic) float volume;
 @end
 
@@ -107,6 +108,10 @@ typedef NS_ENUM(NSInteger, AZTitleKind) {
 + (void)setPaused:(BOOL)paused NS_SWIFT_NAME(setPaused(_:));
 /// Blocks until the emulation thread has ended.
 + (void)stop;
+
+/// The speed in percent and the frames per second of the last second, or 0 if no game is running.
++ (double)currentSpeed NS_SWIFT_NAME(currentSpeed());
++ (double)currentFrameRate NS_SWIFT_NAME(currentFrameRate());
 
 /// The number is a value of Settings::NativeButton.
 + (void)setButton:(NSInteger)button pressed:(BOOL)pressed NS_SWIFT_NAME(setButton(_:pressed:));

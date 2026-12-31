@@ -43,6 +43,9 @@ public:
     /// Waits for all queued frames to finish presenting.
     void WaitPresent();
 
+    /// Returns true if GetRenderFrame() would have to wait for the display.
+    bool IsBusy();
+
     /// Returns the last used render frame.
     Frame* GetRenderFrame();
 

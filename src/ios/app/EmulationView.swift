@@ -10,6 +10,8 @@ struct EmulationView: View {
     let game: Game
     @State private var showingMenu = UserDefaults.standard.string(forKey: "screen") == "menu"
     @State private var showingRoom = false
+    @AppStorage("speed") private var speed = 100
+    @AppStorage("showSpeed") private var showSpeed = true
     @State private var enteredText = ""
     @State private var textError: String?
 
@@ -56,6 +58,7 @@ struct EmulationView: View {
         }
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        .onChange(of: speed) { _ in model.core.applySettings() }
         .onChange(of: scenePhase) { phase in model.core.setPaused(phase != .active) }
     }
 
@@ -79,7 +82,19 @@ struct EmulationView: View {
     }
 
     private var surface: some View {
-        GameSurface(game: game).overlay {
+        GameSurface(game: game).overlay(alignment: .topLeading) {
+            if showSpeed, let performance = model.performance {
+                Text(verbatim: "\(performance.speed)% · \(performance.frameRate) FPS")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(.black.opacity(0.6), in: Capsule())
+                    .padding(4)
+                    .allowsHitTesting(false)
+            }
+        }
+        .overlay {
             #if PREVIEW
             VStack(spacing: 0) {
                 Rectangle().fill(Color(white: 0.24)).overlay(Text("Top screen"))
@@ -94,7 +109,7 @@ struct EmulationView: View {
     }
 
     private var bottomBar: some View {
-        HStack(spacing: 26) {
+        HStack(spacing: 20) {
             PadKey(core: model.core, button: .select, label: "SELECT", width: 72, height: 30)
             Button { showingRoom = true } label: {
                 Image(systemName: model.room.connected ? "person.2.fill" : "person.2")
@@ -105,6 +120,17 @@ struct EmulationView: View {
                 Image(systemName: "line.3.horizontal").foregroundStyle(.white)
             }
             .accessibilityLabel("Menu")
+            Button {
+                let next = (GameSpeed.all.firstIndex(of: speed) ?? 0) + 1
+                speed = GameSpeed.all[next % GameSpeed.all.count]
+            } label: {
+                Text(GameSpeed.label(model.room.connected ? 100 : speed))
+                    .font(.footnote.bold())
+                    .foregroundStyle(speed == 100 || model.room.connected ? Color.white : Color.orange)
+                    .frame(minWidth: 34, minHeight: 30)
+            }
+            .disabled(model.room.connected)
+            .accessibilityLabel("Speed")
             PadKey(core: model.core, button: .start, label: "START", width: 72, height: 30)
         }
         .font(.title3)
@@ -186,6 +212,7 @@ struct GameMenuView: View {
     let game: Game
     @State private var paused = false
     @State private var confirmingExit = false
+    @AppStorage("speed") private var speed = 100
 
     var body: some View {
         NavigationStack {
@@ -204,6 +231,19 @@ struct GameMenuView: View {
                     NavigationLink { MultiplayerView() } label: {
                         Label("Multiplayer", systemImage: "person.2")
                             .badge(model.room.connected ? model.room.members.count : 0)
+                    }
+                }
+                Section {
+                    Picker("Speed", selection: $speed) {
+                        ForEach(GameSpeed.all, id: \.self) { Text(GameSpeed.label($0)).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .disabled(model.room.connected)
+                } header: {
+                    Text("Speed")
+                } footer: {
+                    if model.room.connected {
+                        Text("Rooms always run at normal speed.")
                     }
                 }
                 Section {

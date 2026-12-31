@@ -218,6 +218,12 @@ final class NativeCore: EmulatorCore {
     func loadState(_ slot: Int) -> String? { AZCore.loadState(slot) }
     func swapScreens() { AZCore.swapScreens() }
 
+    func performance() -> Performance? {
+        let speed = AZCore.currentSpeed()
+        return speed > 0 ? Performance(speed: Int(speed.rounded()),
+                                       frameRate: Int(AZCore.currentFrameRate().rounded())) : nil
+    }
+
     func applySettings() {
         let stored = UserDefaults.standard
         let settings = AZSettings()
@@ -226,7 +232,7 @@ final class NativeCore: EmulatorCore {
         settings.region = stored.object(forKey: "region") as? Int ?? -1
         settings.new3DS = stored.object(forKey: "new3ds") as? Bool ?? true
         settings.asyncShaders = stored.object(forKey: "asyncShaders") as? Bool ?? true
-        settings.frameLimit = stored.object(forKey: "frameLimit") as? Bool ?? true
+        settings.speed = stored.object(forKey: "speed") as? Int ?? 100
         settings.volume = stored.object(forKey: "volume") as? Float ?? 1
         AZCore.applySettings(settings)
     }

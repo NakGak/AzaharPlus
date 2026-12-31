@@ -43,7 +43,6 @@
 "Graphics" = "그래픽";
 "Resolution" = "해상도";
 "Compile shaders in the background" = "셰이더를 백그라운드에서 준비";
-"Limit to normal speed" = "정상 속도로 제한";
 "Sound" = "소리";
 "Volume" = "음량";
 "Microphone" = "마이크";
@@ -86,3 +85,7 @@
 "A game with this file name was already added." = "같은 이름의 게임이 이미 있습니다.";
 "There is not enough free space." = "저장 공간이 부족합니다.";
 "The Korean system font contains glyphs of Noto Sans KR, licensed under the SIL Open Font License." = "한국어 시스템 글꼴에는 SIL Open Font License로 공개된 Noto Sans KR의 글자가 들어 있습니다.";
+"Speed" = "배속";
+"Max" = "최대";
+"Show the current speed" = "현재 속도 표시";
+"Rooms always run at normal speed." = "방에 있는 동안에는 항상 1배속으로 실행됩니다.";

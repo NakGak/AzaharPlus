@@ -244,6 +244,11 @@ void PresentWindow::RecreateFrame(Frame* frame, u32 width, u32 height) {
     frame->height = height;
 }
 
+bool PresentWindow::IsBusy() {
+    std::scoped_lock lock{free_mutex};
+    return free_queue.empty();
+}
+
 Frame* PresentWindow::GetRenderFrame() {
     MICROPROFILE_SCOPE(Vulkan_WaitPresent);
 
