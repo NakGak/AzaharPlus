@@ -25,6 +25,11 @@ struct CrossplayApp: App {
             model?.keyboard = request
         }
         #endif
+        #if PREVIEW
+        if screen == "install" {
+            model.importing = ImportProgress(name: "Sample update.cia", fraction: 0.42)
+        }
+        #endif
         if ["game", "menu"].contains(screen) {
             model.running = model.games.first
         }
@@ -47,11 +52,17 @@ struct CrossplayApp: App {
             .fullScreenCover(item: $model.running) { game in
                 EmulationView(game: game).environmentObject(model)
             }
-            .alert("Error", isPresented: Binding(get: { model.alert != nil },
-                                                 set: { if !$0 { model.alert = nil } })) {
+            .overlay {
+                if let progress = model.importing {
+                    ImportOverlay(progress: progress)
+                }
+            }
+            .alert(model.alert == nil ? Text("Done") : Text("Error"),
+                   isPresented: Binding(get: { model.alert != nil || model.notice != nil },
+                                        set: { if !$0 { model.alert = nil; model.notice = nil } })) {
                 Button("OK") {}
             } message: {
-                Text(model.alert ?? "")
+                Text(model.alert ?? model.notice ?? "")
             }
             .environmentObject(model)
         }

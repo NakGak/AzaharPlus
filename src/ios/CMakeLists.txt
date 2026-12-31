@@ -38,6 +38,8 @@ add_executable(crossplay
     native/crash_log.h
     native/crash_log.mm
     native/moltenvk_link.c
+    native/titles.cpp
+    native/titles.h
     ${PROJECT_SOURCE_DIR}/src/citra_libretro/room_client.cpp
     ${PROJECT_SOURCE_DIR}/src/citra_libretro/room_client.h
     "${SWIFT_OBJECT}"

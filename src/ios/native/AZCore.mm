@@ -38,6 +38,7 @@
 #include "core/loader/smdh.h"
 #include "core/savestate.h"
 #include "ios/native/crash_log.h"
+#include "ios/native/titles.h"
 #include "network/network.h"
 #include "video_core/gpu.h"
 #include "video_core/renderer_base.h"
@@ -504,7 +505,78 @@ LibRetro::Room::Config ToConfig(AZRoomConfig* config) {
         }
         info.publisher = read(title.publisher);
     }
+
+    u64 title_id{};
+    if (loader->ReadProgramId(title_id) == Loader::ResultStatus::Success && title_id != 0) {
+        info.titleID = title_id;
+        const auto version = [title_id](Titles::Kind kind) -> NSString* {
+            const std::string text = Titles::GetVersion(Titles::GetRelatedId(title_id, kind));
+            return text.empty() ? nil : ToNSString(text);
+        };
+        info.updateVersion = version(Titles::Kind::Update);
+        info.addOnVersion = version(Titles::Kind::AddOn);
+    }
     return info;
+}
+
++ (NSArray<NSString*>*)installedGames {
+    NSMutableArray<NSString*>* paths = [NSMutableArray array];
+    for (const auto& path : Titles::ListGames()) {
+        [paths addObject:ToNSString(path)];
+    }
+    return paths;
+}
+
++ (AZTitleKind)kindOfCIAAtPath:(NSString*)path {
+    switch (Titles::GetKind(ToString(path))) {
+    case Titles::Kind::Game:
+        return AZTitleKindGame;
+    case Titles::Kind::Update:
+        return AZTitleKindUpdate;
+    case Titles::Kind::AddOn:
+        return AZTitleKindAddOn;
+    default:
+        return AZTitleKindUnknown;
+    }
+}
+
++ (nullable NSString*)installCIAAtPath:(NSString*)path
+                              progress:(void (^)(double progress))progress {
+    using Status = Service::AM::InstallStatus;
+    if (Core::System::GetInstance().IsPoweredOn()) {
+        return Text(@"Close the game first.", @"먼저 게임을 종료하세요.");
+    }
+    Status status = Status::ErrorAborted;
+    try {
+        status = Titles::Install(ToString(path), [progress](double value) { progress(value); });
+    } catch (const std::exception& e) {
+        LOG_ERROR(Frontend, "The installation stopped with an exception: {}", e.what());
+    }
+    switch (status) {
+    case Status::Success:
+        return nil;
+    case Status::ErrorFailedToOpenFile:
+    case Status::ErrorFileNotFound:
+        return Text(@"The file can't be opened.", @"파일을 열 수 없습니다.");
+    case Status::ErrorInvalid:
+        return Text(@"This is not a valid CIA file.", @"올바른 CIA 파일이 아닙니다.");
+    case Status::ErrorEncrypted:
+        return Text(@"This CIA file is encrypted and can't be decrypted.",
+                    @"암호화된 CIA 파일이라 설치할 수 없습니다.");
+    default:
+        return Text(@"The installation failed. Check the free space.",
+                    @"설치하지 못했습니다. 저장 공간이 충분한지 확인하세요.");
+    }
+}
+
++ (nullable NSString*)uninstall:(AZTitleKind)kind ofGame:(uint64_t)titleID {
+    u64 id = titleID;
+    if (kind == AZTitleKindUpdate) {
+        id = Titles::GetRelatedId(titleID, Titles::Kind::Update);
+    } else if (kind == AZTitleKindAddOn) {
+        id = Titles::GetRelatedId(titleID, Titles::Kind::AddOn);
+    }
+    return Titles::Uninstall(id) ? nil : Text(@"It can't be deleted.", @"삭제하지 못했습니다.");
 }
 
 + (void)applySettings:(AZSettings*)settings {

@@ -15,7 +15,18 @@ NS_ASSUME_NONNULL_BEGIN
 @interface AZGameInfo : NSObject
 @property(nonatomic, copy) NSString* title;
 @property(nonatomic, copy) NSString* publisher;
+@property(nonatomic) uint64_t titleID;
+/// The versions of the installed update and add-on content, or nil.
+@property(nonatomic, copy, nullable) NSString* updateVersion;
+@property(nonatomic, copy, nullable) NSString* addOnVersion;
 @end
+
+typedef NS_ENUM(NSInteger, AZTitleKind) {
+    AZTitleKindUnknown,
+    AZTitleKindGame,
+    AZTitleKindUpdate,
+    AZTitleKindAddOn,
+};
 
 @interface AZStateInfo : NSObject
 @property(nonatomic) NSInteger slot;
@@ -65,6 +76,19 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)setUpWithDirectory:(NSString*)directory
                     korean:(BOOL)korean NS_SWIFT_NAME(setUp(directory:korean:));
 + (nullable AZGameInfo*)infoForGameAtPath:(NSString*)path NS_SWIFT_NAME(gameInfo(path:));
+
+/// Returns the files of the games that were installed from CIA files.
++ (NSArray<NSString*>*)installedGames NS_SWIFT_NAME(installedGames());
++ (AZTitleKind)kindOfCIAAtPath:(NSString*)path NS_SWIFT_NAME(kindOfCIA(path:));
+/// Blocks until the installation has ended, so it must not be called on the main thread. The
+/// progress goes from 0 to 1.
++ (nullable NSString*)installCIAAtPath:(NSString*)path
+                              progress:(void (^)(double progress))progress
+    NS_SWIFT_NAME(installCIA(path:progress:));
+/// Removes a game, or the update or add-on content of a game, from the emulated SD card.
++ (nullable NSString*)uninstall:(AZTitleKind)kind
+                         ofGame:(uint64_t)titleID NS_SWIFT_NAME(uninstall(_:ofGame:));
+
 + (void)applySettings:(AZSettings*)settings NS_SWIFT_NAME(applySettings(_:));
 
 /// The handler is called on the main thread.

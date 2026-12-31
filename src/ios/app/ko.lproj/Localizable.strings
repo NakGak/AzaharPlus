@@ -9,7 +9,7 @@
 "Add game" = "게임 추가";
 "Add a game you dumped yourself, or homebrew." = "직접 덤프한 게임이나 홈브루를 추가하세요.";
 "Search games" = "게임 검색";
-"Delete this game? Its save data is kept." = "이 게임을 삭제할까요? 세이브는 남아 있습니다.";
+"Delete this? The save data is kept." = "삭제할까요? 세이브는 남아 있습니다.";
 "Server" = "서버";
 "Address" = "주소";
 "IP or host name" = "IP 또는 서버 이름";
@@ -73,3 +73,15 @@
 "This file type is not supported." = "지원하지 않는 파일 형식입니다.";
 "Text" = "글자";
 "Enter text" = "글자를 입력하세요";
+"CIA files are installed, including updates and add-on content." = "CIA 파일은 자동으로 설치됩니다. 업데이트와 DLC도 됩니다.";
+"Delete update" = "업데이트 삭제";
+"Delete add-on content" = "DLC 삭제";
+"Update %@" = "업데이트 %@";
+"Add-on content" = "DLC";
+"Adding" = "추가하는 중";
+"Keep the app open until this is done." = "끝날 때까지 앱을 닫지 마세요.";
+"The update is installed. It is used when you start the game." = "업데이트를 설치했습니다. 게임을 실행하면 자동으로 적용됩니다.";
+"The add-on content is installed." = "DLC를 설치했습니다.";
+"Installed." = "설치했습니다.";
+"A game with this file name was already added." = "같은 이름의 게임이 이미 있습니다.";
+"There is not enough free space." = "저장 공간이 부족합니다.";

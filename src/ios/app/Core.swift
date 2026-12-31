@@ -9,6 +9,22 @@ struct Game: Identifiable, Hashable {
     var title: String
     var detail: String
     var url: URL?
+    var titleID: UInt64 = 0
+    /// Installed from a CIA file, so it is on the emulated SD card.
+    var isInstalled = false
+    var updateVersion: String?
+    var addOnVersion: String?
+}
+
+enum GamePart {
+    case game, update, addOn
+}
+
+/// A file that is being added to the library.
+struct ImportProgress: Equatable {
+    var name: String
+    /// From 0 to 1, or nil if it is unknown.
+    var fraction: Double?
 }
 
 enum PadButton: Int, CaseIterable {
@@ -54,8 +70,11 @@ struct KeyboardRequest {
 /// uses `PreviewCore`, so that the screens can be checked without building the emulator.
 protocol EmulatorCore: AnyObject {
     func games() -> [Game]
-    func importGame(from url: URL) throws
-    func delete(_ game: Game) throws
+    /// Copies a game, or installs a CIA file. Must not be called on the main thread. Returns a
+    /// message for the user if there is something to say about it.
+    func add(_ url: URL, progress: @escaping (Double?) -> Void) throws -> String?
+    /// Keeps the save data.
+    func delete(_ part: GamePart, of game: Game) throws
 
     func start(_ game: Game, on layer: CAMetalLayer, size: CGSize, scale: CGFloat) -> String?
     func resize(to size: CGSize, scale: CGFloat)
@@ -89,6 +108,8 @@ final class AppModel: ObservableObject {
     @Published var running: Game?
     @Published var room = RoomStatus()
     @Published var alert: String?
+    @Published var notice: String?
+    @Published var importing: ImportProgress?
     @Published var keyboard: KeyboardRequest?
 
     init(core: EmulatorCore) {
@@ -104,22 +125,67 @@ final class AppModel: ObservableObject {
         games = core.games()
     }
 
-    func importGames(_ result: Result<[URL], Error>) {
+    func addFiles(_ result: Result<[URL], Error>) {
+        guard importing == nil else { return }
+        let urls: [URL]
         do {
-            for url in try result.get() {
-                let access = url.startAccessingSecurityScopedResource()
-                defer { if access { url.stopAccessingSecurityScopedResource() } }
-                try core.importGame(from: url)
-            }
+            urls = try result.get()
         } catch {
             alert = error.localizedDescription
+            return
         }
-        reload()
+        guard let first = urls.first else { return }
+        importing = ImportProgress(name: first.lastPathComponent)
+        // iOS stops the work of an app when the screen turns off.
+        UIApplication.shared.isIdleTimerDisabled = true
+        Task {
+            var notices: [String] = []
+            var errors: [String] = []
+            for url in urls {
+                let name = url.lastPathComponent
+                importing = ImportProgress(name: name)
+                do {
+                    if let notice = try await add(url) {
+                        notices.append("\(name)\n\(notice)")
+                    }
+                } catch {
+                    errors.append("\(name)\n\(error.localizedDescription)")
+                }
+            }
+            UIApplication.shared.isIdleTimerDisabled = false
+            importing = nil
+            reload()
+            if errors.isEmpty {
+                notice = notices.isEmpty ? nil : notices.joined(separator: "\n\n")
+            } else {
+                alert = (errors + notices).joined(separator: "\n\n")
+            }
+        }
     }
 
-    func delete(_ game: Game) {
+    private func add(_ url: URL) async throws -> String? {
+        let core = self.core
+        let name = url.lastPathComponent
+        return try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let access = url.startAccessingSecurityScopedResource()
+                defer { if access { url.stopAccessingSecurityScopedResource() } }
+                continuation.resume(with: Result {
+                    try core.add(url) { fraction in
+                        DispatchQueue.main.async { [weak self] in
+                            if self?.importing?.name == name {
+                                self?.importing?.fraction = fraction
+                            }
+                        }
+                    }
+                })
+            }
+        }
+    }
+
+    func delete(_ part: GamePart, of game: Game) {
         do {
-            try core.delete(game)
+            try core.delete(part, of: game)
         } catch {
             alert = error.localizedDescription
         }

@@ -37,32 +37,112 @@ final class NativeCore: EmulatorCore {
     func games() -> [Game] {
         let files = (try? FileManager.default.contentsOfDirectory(
             at: gamesDirectory, includingPropertiesForKeys: nil)) ?? []
-        return files
+        let copied = files
             .filter { extensions.contains($0.pathExtension.lowercased()) }
-            .map { url in
-                let info = AZCore.gameInfo(path: url.path)
-                let type = url.pathExtension.uppercased()
-                let publisher = info?.publisher ?? ""
-                return Game(id: url.lastPathComponent,
-                            title: info?.title ?? url.deletingPathExtension().lastPathComponent,
-                            detail: publisher.isEmpty ? type : "\(publisher) · \(type)", url: url)
-            }
+            .map { game(at: $0, isInstalled: false) }
+        let installed = AZCore.installedGames()
+            .map { game(at: URL(fileURLWithPath: $0), isInstalled: true) }
+        return (copied + installed)
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 
-    func importGame(from url: URL) throws {
-        guard extensions.contains(url.pathExtension.lowercased()) else {
-            throw CocoaError(.fileReadUnsupportedScheme, userInfo: [
-                NSLocalizedDescriptionKey: String(localized: "This file type is not supported.")])
-        }
-        let target = gamesDirectory.appendingPathComponent(url.lastPathComponent)
-        if url.standardizedFileURL == target.standardizedFileURL { return }
-        try FileManager.default.copyItem(at: url, to: target)
+    private func game(at url: URL, isInstalled: Bool) -> Game {
+        let info = AZCore.gameInfo(path: url.path)
+        let parts = [info?.publisher ?? "", isInstalled ? "CIA" : url.pathExtension.uppercased()]
+        return Game(id: isInstalled ? url.path : url.lastPathComponent,
+                    title: info?.title ?? url.deletingPathExtension().lastPathComponent,
+                    detail: parts.filter { !$0.isEmpty }.joined(separator: " · "), url: url,
+                    titleID: info?.titleID ?? 0, isInstalled: isInstalled,
+                    updateVersion: info?.updateVersion, addOnVersion: info?.addOnVersion)
     }
 
-    func delete(_ game: Game) throws {
-        if let url = game.url {
-            try FileManager.default.removeItem(at: url)
+    func add(_ url: URL, progress: @escaping (Double?) -> Void) throws -> String? {
+        let type = url.pathExtension.lowercased()
+        let isCIA = ["cia", "zcia", "bcia"].contains(type)
+        guard isCIA || extensions.contains(type) else {
+            throw failure(String(localized: "This file type is not supported."))
+        }
+
+        // Waits until iCloud Drive has downloaded the file.
+        var coordinationError: NSError?
+        var result: Result<String?, Error> = .success(nil)
+        NSFileCoordinator().coordinate(readingItemAt: url, error: &coordinationError) { file in
+            result = Result {
+                try checkSpace(for: file)
+                return isCIA ? try install(file, progress: progress) : try copy(file)
+            }
+        }
+        if let coordinationError { throw coordinationError }
+        return try result.get()
+    }
+
+    private func install(_ file: URL, progress: @escaping (Double?) -> Void) throws -> String? {
+        let kind = AZCore.kindOfCIA(path: file.path)
+        if let message = AZCore.installCIA(path: file.path, progress: { progress($0) }) {
+            throw failure(message)
+        }
+        switch kind {
+        case .update:
+            return String(localized: "The update is installed. It is used when you start the game.")
+        case .addOn:
+            return String(localized: "The add-on content is installed.")
+        default:
+            return String(localized: "Installed.")
+        }
+    }
+
+    private func copy(_ file: URL) throws -> String? {
+        let manager = FileManager.default
+        let target = gamesDirectory.appendingPathComponent(file.lastPathComponent)
+        if file.standardizedFileURL == target.standardizedFileURL { return nil }
+        if manager.fileExists(atPath: target.path) {
+            throw failure(String(localized: "A game with this file name was already added."))
+        }
+        // An incomplete copy must not show up as a game.
+        let partial = target.appendingPathExtension("part")
+        try? manager.removeItem(at: partial)
+        do {
+            try manager.copyItem(at: file, to: partial)
+            try manager.moveItem(at: partial, to: target)
+        } catch {
+            try? manager.removeItem(at: partial)
+            throw error
+        }
+        return nil
+    }
+
+    private func checkSpace(for file: URL) throws {
+        let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+        let free = try documents.resourceValues(
+            forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+            .volumeAvailableCapacityForImportantUsage ?? .max
+        if Int64(size) > free {
+            throw failure(String(localized: "There is not enough free space."))
+        }
+    }
+
+    private func failure(_ message: String) -> Error {
+        CocoaError(.featureUnsupported, userInfo: [NSLocalizedDescriptionKey: message])
+    }
+
+    func delete(_ part: GamePart, of game: Game) throws {
+        let message: String?
+        switch part {
+        case .game:
+            guard game.isInstalled else {
+                if let url = game.url {
+                    try FileManager.default.removeItem(at: url)
+                }
+                return
+            }
+            message = AZCore.uninstall(.game, ofGame: game.titleID)
+        case .update:
+            message = AZCore.uninstall(.update, ofGame: game.titleID)
+        case .addOn:
+            message = AZCore.uninstall(.addOn, ofGame: game.titleID)
+        }
+        if let message {
+            throw failure(message)
         }
     }
 

@@ -15,12 +15,13 @@ final class PreviewCore: EmulatorCore {
     }
 
     func games() -> [Game] {
-        [Game(id: "1", title: "Sample Adventure", detail: "Homebrew · 3DSX", url: nil),
+        [Game(id: "1", title: "Sample Adventure", detail: "Homebrew · CCI", url: nil,
+              updateVersion: "1.4.0", addOnVersion: "1.0.0"),
          Game(id: "2", title: "Local Wireless Demo", detail: "Homebrew · 3DSX", url: nil),
-         Game(id: "3", title: "Puzzle Sample", detail: "Homebrew · CCI", url: nil)]
+         Game(id: "3", title: "Puzzle Sample", detail: "Homebrew · CIA", url: nil, isInstalled: true)]
     }
-    func importGame(from url: URL) throws {}
-    func delete(_ game: Game) throws {}
+    func add(_ url: URL, progress: @escaping (Double?) -> Void) throws -> String? { nil }
+    func delete(_ part: GamePart, of game: Game) throws {}
     func start(_ game: Game, on layer: CAMetalLayer, size: CGSize, scale: CGFloat) -> String? { nil }
     func resize(to size: CGSize, scale: CGFloat) {}
     func setPaused(_ paused: Bool) {}

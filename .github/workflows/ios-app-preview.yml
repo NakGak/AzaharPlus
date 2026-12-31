@@ -40,7 +40,7 @@ jobs:
           device=$(xcrun simctl list devices available | grep -E '^ +iPhone 1[67] ' | tail -1 | grep -oE '[0-9A-F-]{36}')
           xcrun simctl boot "$device" && xcrun simctl bootstatus "$device" -b
           xcrun simctl install "$device" Crossplay.app
-          for screen in library game menu multiplayer room settings; do
+          for screen in library install game menu multiplayer room settings; do
             xcrun simctl terminate "$device" io.github.nakgak.crossplay 2>/dev/null || true
             xcrun simctl launch "$device" io.github.nakgak.crossplay -screen $screen \
               -AppleLanguages "(ko)" -AppleLocale ko_KR
