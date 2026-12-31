@@ -18,7 +18,11 @@ struct CrossplayApp: App {
         let model = AppModel(core: NativeCore.shared)
         NativeCore.shared.onStopped = { [weak model] error in
             model?.running = nil
+            model?.keyboard = nil
             model?.alert = error
+        }
+        NativeCore.shared.onKeyboard = { [weak model] request in
+            model?.keyboard = request
         }
         #endif
         if ["game", "menu"].contains(screen) {

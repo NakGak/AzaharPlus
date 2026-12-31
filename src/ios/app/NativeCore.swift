@@ -10,6 +10,8 @@ final class NativeCore: EmulatorCore {
 
     /// Called on the main thread when a game ends by itself, with a message if it failed.
     var onStopped: ((String?) -> Void)?
+    /// Called on the main thread when the game asks for text.
+    var onKeyboard: ((KeyboardRequest) -> Void)?
 
     private let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
     private var gamesDirectory: URL { documents.appendingPathComponent("Games", isDirectory: true) }
@@ -21,7 +23,12 @@ final class NativeCore: EmulatorCore {
     private init() {
         try? FileManager.default.createDirectory(at: gamesDirectory, withIntermediateDirectories: true)
         let korean = Bundle.main.preferredLocalizations.first?.hasPrefix("ko") ?? false
-        AZCore.setUp(withDirectory: documents.appendingPathComponent("Emulator").path, korean: korean)
+        AZCore.setUp(directory: documents.appendingPathComponent("Emulator").path, korean: korean)
+        AZCore.setKeyboardHandler { [weak self] request in
+            self?.onKeyboard?(KeyboardRequest(hint: request.hint, buttons: request.buttons) {
+                request.submit($0, button: $1)
+            })
+        }
         applySettings()
     }
 
@@ -33,7 +40,7 @@ final class NativeCore: EmulatorCore {
         return files
             .filter { extensions.contains($0.pathExtension.lowercased()) }
             .map { url in
-                let info = AZCore.infoForGame(atPath: url.path)
+                let info = AZCore.gameInfo(path: url.path)
                 let type = url.pathExtension.uppercased()
                 let publisher = info?.publisher ?? ""
                 return Game(id: url.lastPathComponent,
@@ -67,7 +74,7 @@ final class NativeCore: EmulatorCore {
         applySettings()
         session += 1
         let current = session
-        AZCore.startGame(atPath: url.path, layer: layer, width: Int(size.width * scale),
+        AZCore.startGame(path: url.path, layer: layer, width: Int(size.width * scale),
                          height: Int(size.height * scale)) { [weak self] error in
             // Ignores the end of an earlier game, which stop() has already dealt with.
             if let self, self.session == current {
@@ -79,7 +86,7 @@ final class NativeCore: EmulatorCore {
 
     func resize(to size: CGSize, scale: CGFloat) {
         self.scale = scale
-        AZCore.resize(toWidth: Int(size.width * scale), height: Int(size.height * scale))
+        AZCore.resize(width: Int(size.width * scale), height: Int(size.height * scale))
     }
 
     func setPaused(_ paused: Bool) { AZCore.setPaused(paused) }
@@ -112,7 +119,7 @@ final class NativeCore: EmulatorCore {
         AZCore.setButton(index, pressed: pressed)
     }
 
-    func setCirclePad(x: Float, y: Float) { AZCore.setCirclePadX(x, y: y) }
+    func setCirclePad(x: Float, y: Float) { AZCore.setCirclePad(x: x, y: y) }
 
     func setTouch(_ point: CGPoint?) {
         if let point {
@@ -141,7 +148,7 @@ final class NativeCore: EmulatorCore {
         settings.asyncShaders = stored.object(forKey: "asyncShaders") as? Bool ?? true
         settings.frameLimit = stored.object(forKey: "frameLimit") as? Bool ?? true
         settings.volume = stored.object(forKey: "volume") as? Float ?? 1
-        AZCore.apply(settings)
+        AZCore.applySettings(settings)
     }
 
     // Multiplayer

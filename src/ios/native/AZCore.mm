@@ -27,6 +27,7 @@
 #include "common/string_util.h"
 #include "core/core.h"
 #include "core/frontend/applets/default_applets.h"
+#include "core/frontend/applets/swkbd.h"
 #include "core/frontend/emu_window.h"
 #include "core/frontend/input.h"
 #include "core/hle/service/cfg/cfg.h"
@@ -156,6 +157,117 @@ std::mutex window_mutex;
 std::unique_ptr<EmuWindow_iOS> window;
 std::atomic<u64> running_title{0};
 
+// Software keyboard
+
+void (^keyboard_handler)(AZKeyboardRequest*) = nil;
+
+NSString* DescribeInputError(Frontend::ValidationError error, const Frontend::KeyboardConfig& config) {
+    using Error = Frontend::ValidationError;
+    switch (error) {
+    case Error::None:
+        return nil;
+    case Error::MaxDigitsExceeded:
+        return Text(@"There are too many digits.", @"숫자가 너무 많습니다.");
+    case Error::AtSignNotAllowed:
+    case Error::PercentNotAllowed:
+    case Error::BackslashNotAllowed:
+        return Text(@"The characters @, % and \\ may not be allowed.",
+                    @"@, %, \\ 문자는 쓸 수 없습니다.");
+    case Error::FixedLengthRequired:
+        return [NSString stringWithFormat:Text(@"Enter exactly %u characters.",
+                                               @"정확히 %u자를 입력하세요."),
+                                          config.max_text_length];
+    case Error::MaxLengthExceeded:
+        return [NSString stringWithFormat:Text(@"Enter at most %u characters.",
+                                               @"%u자까지만 입력할 수 있습니다."),
+                                          config.max_text_length];
+    case Error::BlankInputNotAllowed:
+    case Error::EmptyInputNotAllowed:
+        return Text(@"Enter something first.", @"내용을 입력하세요.");
+    default:
+        return Text(@"This text is not allowed.", @"쓸 수 없는 내용입니다.");
+    }
+}
+
+/// Asks the main thread for text and blocks the emulation thread until it has been accepted.
+class Keyboard_iOS final : public Frontend::SoftwareKeyboard {
+public:
+    void Execute(const Frontend::KeyboardConfig& config_) override {
+        SoftwareKeyboard::Execute(config_);
+        AZKeyboardRequest* request = [[AZKeyboardRequest alloc] init];
+        request.hint = ToNSString(config.hint_text);
+        request.multiline = config.multiline_mode;
+        request.buttons = GetButtons();
+        {
+            std::scoped_lock lock{mutex};
+            answered = false;
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (keyboard_handler) {
+                keyboard_handler(request);
+            }
+        });
+        std::unique_lock lock{mutex};
+        changed.wait(lock, [this] { return answered || stop_requested; });
+    }
+
+    void ShowError(const std::string& error) override {
+        LOG_ERROR(Frontend, "The game rejected the text: {}", error);
+    }
+
+    /// Called on the main thread.
+    NSString* Submit(NSString* text, NSInteger button) {
+        std::scoped_lock lock{mutex};
+        if (answered) {
+            return nil;
+        }
+        NSString* error =
+            DescribeInputError(Finalize(ToString(text), static_cast<u8>(button)), config);
+        if (error == nil) {
+            answered = true;
+            changed.notify_all();
+        }
+        return error;
+    }
+
+    void Cancel() {
+        std::scoped_lock lock{mutex};
+        changed.notify_all();
+    }
+
+private:
+    NSArray<NSString*>* GetButtons() const {
+        NSString* cancel = Text(@"Cancel", @"취소");
+        NSString* forgot = Text(@"I forgot", @"잊어버렸어요");
+        NSString* okay = Text(@"OK", @"확인");
+        NSMutableArray<NSString*>* buttons = [NSMutableArray array];
+        switch (config.button_config) {
+        case Frontend::ButtonConfig::Dual:
+            [buttons addObjectsFromArray:@[ cancel, okay ]];
+            break;
+        case Frontend::ButtonConfig::Triple:
+            [buttons addObjectsFromArray:@[ cancel, forgot, okay ]];
+            break;
+        default:
+            [buttons addObject:okay];
+            break;
+        }
+        // Games can replace the texts.
+        for (std::size_t i = 0; i < config.button_text.size() && i < buttons.count; ++i) {
+            if (!config.button_text[i].empty()) {
+                buttons[i] = ToNSString(config.button_text[i]);
+            }
+        }
+        return buttons;
+    }
+
+    std::mutex mutex;
+    std::condition_variable changed;
+    bool answered = false;
+};
+
+std::shared_ptr<Keyboard_iOS> keyboard;
+
 NSString* DescribeResult(Core::System::ResultStatus result, const std::string& details) {
     using Status = Core::System::ResultStatus;
     switch (result) {
@@ -192,6 +304,7 @@ NSString* RunGame(const std::string& path) {
     system.ApplySettings();
     Settings::LogSettings();
     Frontend::RegisterDefaultApplets(system);
+    system.RegisterSoftwareKeyboard(keyboard);
 
     const Status load_result = system.Load(*window, path);
     if (load_result != Status::Success) {
@@ -256,6 +369,12 @@ LibRetro::Room::Config ToConfig(AZRoomConfig* config) {
 @implementation AZRoomStatus
 @end
 
+@implementation AZKeyboardRequest
+- (nullable NSString*)submitText:(NSString*)text button:(NSInteger)button {
+    return keyboard->Submit(text, button);
+}
+@end
+
 @implementation AZCore
 
 + (void)setUpWithDirectory:(NSString*)directory korean:(BOOL)korean {
@@ -282,6 +401,7 @@ LibRetro::Room::Config ToConfig(AZRoomConfig* config) {
         Settings::values.use_shader_jit = false;
         Settings::values.graphics_api = Settings::GraphicsAPI::Vulkan;
         SetUpInput();
+        keyboard = std::make_shared<Keyboard_iOS>();
 
         LibRetro::Room::SetKorean(korean);
         LibRetro::Room::Init();
@@ -333,6 +453,10 @@ LibRetro::Room::Config ToConfig(AZRoomConfig* config) {
         config->SetSystemLanguage(static_cast<Service::CFG::SystemLanguage>(settings.language));
         config->UpdateConfigNANDSavegame();
     }
+}
+
++ (void)setKeyboardHandler:(void (^)(AZKeyboardRequest* request))handler {
+    keyboard_handler = [handler copy];
 }
 
 + (void)startGameAtPath:(NSString*)path
@@ -395,6 +519,7 @@ LibRetro::Room::Config ToConfig(AZRoomConfig* config) {
         stop_requested = true;
     }
     pause_changed.notify_all();
+    keyboard->Cancel();
     if (emulation_thread.joinable()) {
         emulation_thread.join();
     }

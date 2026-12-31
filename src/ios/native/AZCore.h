@@ -49,43 +49,61 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, copy) NSArray<NSString*>* chat;
 @end
 
+/// A request of the emulated system to enter text. The game waits until it is answered.
+@interface AZKeyboardRequest : NSObject
+@property(nonatomic, copy) NSString* hint;
+@property(nonatomic, copy) NSArray<NSString*>* buttons;
+@property(nonatomic) BOOL multiline;
+/// Returns nil if the text was accepted, and otherwise the reason. The last button confirms.
+- (nullable NSString*)submitText:(NSString*)text
+                          button:(NSInteger)button NS_SWIFT_NAME(submit(_:button:));
+@end
+
 /// Methods that return a string return nil on success and otherwise a message for the user.
 @interface AZCore : NSObject
 /// Must be called once before anything else. The emulator keeps all of its data in this directory.
-+ (void)setUpWithDirectory:(NSString*)directory korean:(BOOL)korean;
-+ (nullable AZGameInfo*)infoForGameAtPath:(NSString*)path;
-+ (void)applySettings:(AZSettings*)settings;
++ (void)setUpWithDirectory:(NSString*)directory
+                    korean:(BOOL)korean NS_SWIFT_NAME(setUp(directory:korean:));
++ (nullable AZGameInfo*)infoForGameAtPath:(NSString*)path NS_SWIFT_NAME(gameInfo(path:));
++ (void)applySettings:(AZSettings*)settings NS_SWIFT_NAME(applySettings(_:));
+
+/// The handler is called on the main thread.
++ (void)setKeyboardHandler:(void (^)(AZKeyboardRequest* request))handler
+    NS_SWIFT_NAME(setKeyboardHandler(_:));
 
 /// Starts the emulation thread. "stopped" is called on the main thread when it has ended.
 + (void)startGameAtPath:(NSString*)path
                   layer:(CAMetalLayer*)layer
                   width:(NSInteger)width
                  height:(NSInteger)height
-                stopped:(void (^)(NSString* _Nullable error))stopped;
-+ (void)resizeToWidth:(NSInteger)width height:(NSInteger)height;
-+ (void)setPaused:(BOOL)paused;
+                stopped:(void (^)(NSString* _Nullable error))stopped
+    NS_SWIFT_NAME(startGame(path:layer:width:height:stopped:));
++ (void)resizeToWidth:(NSInteger)width
+               height:(NSInteger)height NS_SWIFT_NAME(resize(width:height:));
++ (void)setPaused:(BOOL)paused NS_SWIFT_NAME(setPaused(_:));
 /// Blocks until the emulation thread has ended.
 + (void)stop;
 
 /// The number is a value of Settings::NativeButton.
-+ (void)setButton:(NSInteger)button pressed:(BOOL)pressed;
-+ (void)setCirclePadX:(float)x y:(float)y;
++ (void)setButton:(NSInteger)button pressed:(BOOL)pressed NS_SWIFT_NAME(setButton(_:pressed:));
++ (void)setCirclePadX:(float)x y:(float)y NS_SWIFT_NAME(setCirclePad(x:y:));
 + (void)touchAtX:(NSInteger)x y:(NSInteger)y NS_SWIFT_NAME(touchAt(x:y:));
 + (void)releaseTouch;
 + (void)swapScreens;
 
 + (NSArray<AZStateInfo*>*)states;
-+ (nullable NSString*)saveState:(NSInteger)slot;
-+ (nullable NSString*)loadState:(NSInteger)slot;
++ (nullable NSString*)saveState:(NSInteger)slot NS_SWIFT_NAME(saveState(_:));
++ (nullable NSString*)loadState:(NSInteger)slot NS_SWIFT_NAME(loadState(_:));
 
 + (AZRoomConfig*)roomConfig;
 /// These block until the server has answered.
-+ (nullable NSString*)joinRoom:(AZRoomConfig*)config;
++ (nullable NSString*)joinRoom:(AZRoomConfig*)config NS_SWIFT_NAME(joinRoom(_:));
 + (nullable NSString*)createRoom:(AZRoomConfig*)config
                             name:(NSString*)name
-                      maxMembers:(NSInteger)maxMembers;
+                      maxMembers:(NSInteger)maxMembers
+    NS_SWIFT_NAME(createRoom(_:name:maxMembers:));
 + (void)leaveRoom;
-+ (void)sendChat:(NSString*)message;
++ (void)sendChat:(NSString*)message NS_SWIFT_NAME(sendChat(_:));
 + (AZRoomStatus*)roomStatus;
 @end
 

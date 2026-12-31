@@ -42,6 +42,14 @@ struct StateSlot: Identifiable {
     var date: Date?
 }
 
+/// The game waits until `submit` accepts the text. It gets the text and the index of the button and
+/// returns a message if the text isn't allowed. The last button confirms, the others cancel.
+struct KeyboardRequest {
+    var hint: String
+    var buttons: [String]
+    var submit: (String, Int) -> String?
+}
+
 /// Everything the screens need from the emulator. The app uses the native core; the preview build
 /// uses `PreviewCore`, so that the screens can be checked without building the emulator.
 protocol EmulatorCore: AnyObject {
@@ -81,6 +89,7 @@ final class AppModel: ObservableObject {
     @Published var running: Game?
     @Published var room = RoomStatus()
     @Published var alert: String?
+    @Published var keyboard: KeyboardRequest?
 
     init(core: EmulatorCore) {
         self.core = core

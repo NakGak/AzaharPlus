@@ -10,6 +10,8 @@ struct EmulationView: View {
     let game: Game
     @State private var showingMenu = UserDefaults.standard.string(forKey: "screen") == "menu"
     @State private var showingRoom = false
+    @State private var enteredText = ""
+    @State private var textError: String?
 
     var body: some View {
         GeometryReader { geometry in
@@ -32,6 +34,8 @@ struct EmulationView: View {
         }
         .persistentSystemOverlays(.hidden)
         .statusBarHidden()
+        // The translucent menu is hard to read over the black background in light mode.
+        .preferredColorScheme(.dark)
         .sheet(isPresented: $showingMenu) {
             GameMenuView(game: game).environmentObject(model)
         }
@@ -41,9 +45,37 @@ struct EmulationView: View {
             }
             .environmentObject(model)
         }
+        .alert(keyboardTitle, isPresented: Binding(get: { model.keyboard != nil }, set: { _ in })) {
+            TextField("Text", text: $enteredText).autocorrectionDisabled()
+            let buttons = model.keyboard?.buttons ?? []
+            ForEach(buttons.indices, id: \.self) { index in
+                Button(buttons[index]) { submitText(button: index, confirms: index == buttons.count - 1) }
+            }
+        } message: {
+            Text(textError ?? "")
+        }
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
         .onChange(of: scenePhase) { phase in model.core.setPaused(phase != .active) }
+    }
+
+    private var keyboardTitle: String {
+        guard let hint = model.keyboard?.hint, !hint.isEmpty else {
+            return String(localized: "Enter text")
+        }
+        return hint
+    }
+
+    private func submitText(button: Int, confirms: Bool) {
+        guard let request = model.keyboard else { return }
+        textError = request.submit(confirms ? enteredText : "", button)
+        // The alert closes itself with every button, so it has to be opened again after an error.
+        model.keyboard = nil
+        if textError == nil {
+            enteredText = ""
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { model.keyboard = request }
+        }
     }
 
     private var surface: some View {
