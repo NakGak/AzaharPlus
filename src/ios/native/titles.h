@@ -35,4 +35,7 @@ Service::AM::InstallStatus Install(const std::string& path, std::function<void(d
 /// Keeps the save data.
 bool Uninstall(u64 title_id);
 
+/// Returns the directory with the save data of a game. It exists once the game has created it.
+std::string GetSaveDirectory(u64 title_id);
+
 } // namespace Titles

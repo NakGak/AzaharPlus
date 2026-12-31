@@ -86,6 +86,12 @@
 "There is not enough free space." = "저장 공간이 부족합니다.";
 "The Korean system font contains glyphs of Noto Sans KR, licensed under the SIL Open Font License." = "한국어 시스템 글꼴에는 SIL Open Font License로 공개된 Noto Sans KR의 글자가 들어 있습니다.";
 "Speed" = "배속";
+"Save data" = "세이브 파일";
+"Export save data" = "세이브 내보내기";
+"Import save data" = "세이브 가져오기";
+"This game has no save data yet. Start it once first." = "아직 세이브가 없습니다. 게임을 한 번 실행한 뒤 다시 시도하세요.";
+"This doesn't look like save data of this game." = "이 게임의 세이브가 아닌 것 같습니다.";
+"The save data was replaced. The previous one is in the Files app under Crossplay, Save backups." = "세이브를 바꿨습니다. 이전 세이브는 파일 앱의 Crossplay › Save backups 폴더에 있습니다.";
 "Low Power Mode is on" = "저전력 모드가 켜져 있음";
 "Max" = "최대";
 "Show the current speed" = "현재 속도 표시";

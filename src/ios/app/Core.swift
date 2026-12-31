@@ -14,6 +14,16 @@ struct Game: Identifiable, Hashable {
     var isInstalled = false
     var updateVersion: String?
     var addOnVersion: String?
+
+    /// A folder name for a copy of the save data made now.
+    var saveName: String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd HH-mm-ss"
+        let name = title.components(separatedBy: CharacterSet(charactersIn: "/\\:*?\"<>|\n\r"))
+            .joined(separator: " ")
+        return "\(name) \(formatter.string(from: Date()))"
+    }
 }
 
 enum GamePart {
@@ -97,6 +107,11 @@ protocol EmulatorCore: AnyObject {
     func add(_ url: URL, progress: @escaping (Double?) -> Void) throws -> String?
     /// Keeps the save data.
     func delete(_ part: GamePart, of game: Game) throws
+    /// A folder with the save data. The game must not be running.
+    func exportSave(of game: Game) throws -> FileWrapper
+    /// Replaces the save data with a folder or a single file and keeps a backup. Must not be called
+    /// on the main thread. Returns a message for the user.
+    func importSave(_ url: URL, for game: Game) throws -> String
 
     func start(_ game: Game, on layer: CAMetalLayer, size: CGSize, scale: CGFloat) -> String?
     func resize(to size: CGSize, scale: CGFloat)
@@ -185,6 +200,29 @@ final class AppModel: ObservableObject {
             } else {
                 alert = (errors + notices).joined(separator: "\n\n")
             }
+        }
+    }
+
+    func importSave(_ result: Result<URL, Error>, for game: Game) {
+        guard importing == nil else { return }
+        do {
+            let url = try result.get()
+            let core = self.core
+            importing = ImportProgress(name: url.lastPathComponent)
+            Task {
+                do {
+                    notice = try await Task.detached(priority: .userInitiated) {
+                        let access = url.startAccessingSecurityScopedResource()
+                        defer { if access { url.stopAccessingSecurityScopedResource() } }
+                        return try core.importSave(url, for: game)
+                    }.value
+                } catch {
+                    alert = error.localizedDescription
+                }
+                importing = nil
+            }
+        } catch {
+            alert = error.localizedDescription
         }
     }
 

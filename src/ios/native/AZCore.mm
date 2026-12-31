@@ -606,6 +606,10 @@ LibRetro::Room::Config ToConfig(AZRoomConfig* config) {
     return Titles::Uninstall(id) ? nil : Text(@"It can't be deleted.", @"삭제하지 못했습니다.");
 }
 
++ (NSString*)saveDirectoryOfGame:(uint64_t)titleID {
+    return ToNSString(Titles::GetSaveDirectory(titleID));
+}
+
 + (void)applySettings:(AZSettings*)settings {
     Settings::values.resolution_factor = static_cast<u32>(std::clamp<NSInteger>(settings.resolution, 1, 10));
     Settings::values.region_value = static_cast<s32>(settings.region);

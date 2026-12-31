@@ -22,6 +22,8 @@ final class PreviewCore: EmulatorCore {
     }
     func add(_ url: URL, progress: @escaping (Double?) -> Void) throws -> String? { nil }
     func delete(_ part: GamePart, of game: Game) throws {}
+    func exportSave(of game: Game) throws -> FileWrapper { FileWrapper(directoryWithFileWrappers: [:]) }
+    func importSave(_ url: URL, for game: Game) throws -> String { "" }
     func start(_ game: Game, on layer: CAMetalLayer, size: CGSize, scale: CGFloat) -> String? { nil }
     func resize(to size: CGSize, scale: CGFloat) {}
     func setPaused(_ paused: Bool) {}
@@ -35,7 +37,7 @@ final class PreviewCore: EmulatorCore {
     func saveState(_ slot: Int) -> String? { nil }
     func loadState(_ slot: Int) -> String? { nil }
     func swapScreens() {}
-    func performance() -> Performance? { 
+    func performance() -> Performance? {
         Performance(speed: 187, limit: 200, frameRate: 56, processor: 6.2, graphics: 1.4,
                     display: 0.8, lowPowerMode: true)
     }

@@ -16,6 +16,50 @@ struct LibraryView: View {
         var part: GamePart
     }
 
+    @State private var exportedSave: SaveDocument?
+    @State private var exportName = ""
+    @State private var exporting = false
+    @State private var importingSave = false
+    @State private var saveGame: Game?
+
+    @ViewBuilder private func actions(for game: Game) -> some View {
+        Button { model.running = game } label: { Label("Play", systemImage: "play") }
+        Section("Save data") {
+            Button { exportSave(of: game) } label: {
+                Label("Export save data", systemImage: "square.and.arrow.up")
+            }
+            Button {
+                saveGame = game
+                importingSave = true
+            } label: {
+                Label("Import save data", systemImage: "square.and.arrow.down")
+            }
+        }
+        if game.updateVersion != nil {
+            Button(role: .destructive) { deleting = .init(game: game, part: .update) } label: {
+                Label("Delete update", systemImage: "trash")
+            }
+        }
+        if game.addOnVersion != nil {
+            Button(role: .destructive) { deleting = .init(game: game, part: .addOn) } label: {
+                Label("Delete add-on content", systemImage: "trash")
+            }
+        }
+        Button(role: .destructive) { deleting = .init(game: game, part: .game) } label: {
+            Label("Delete", systemImage: "trash")
+        }
+    }
+
+    private func exportSave(of game: Game) {
+        do {
+            exportedSave = SaveDocument(folder: try model.core.exportSave(of: game))
+            exportName = game.saveName
+            exporting = true
+        } catch {
+            model.alert = error.localizedDescription
+        }
+    }
+
     private var visibleGames: [Game] {
         search.isEmpty ? model.games
             : model.games.filter { $0.title.localizedCaseInsensitiveContains(search) }
@@ -24,23 +68,18 @@ struct LibraryView: View {
     var body: some View {
         NavigationStack {
             List(visibleGames) { game in
-                Button { model.running = game } label: { GameRow(game: game) }
-                    .contextMenu {
-                        Button { model.running = game } label: { Label("Play", systemImage: "play") }
-                        if game.updateVersion != nil {
-                            Button(role: .destructive) { deleting = .init(game: game, part: .update) } label: {
-                                Label("Delete update", systemImage: "trash")
-                            }
-                        }
-                        if game.addOnVersion != nil {
-                            Button(role: .destructive) { deleting = .init(game: game, part: .addOn) } label: {
-                                Label("Delete add-on content", systemImage: "trash")
-                            }
-                        }
-                        Button(role: .destructive) { deleting = .init(game: game, part: .game) } label: {
-                            Label("Delete", systemImage: "trash")
-                        }
+                HStack(spacing: 10) {
+                    Button { model.running = game } label: {
+                        GameRow(game: game).contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    Menu { actions(for: game) } label: {
+                        Image(systemName: "ellipsis.circle").font(.title3).frame(width: 36, height: 44)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Menu")
+                }
+                .contextMenu { actions(for: game) }
             }
             .overlay {
                 if model.games.isEmpty {
@@ -71,7 +110,36 @@ struct LibraryView: View {
                 Button("Delete", role: .destructive) { model.delete(item.part, of: item.game) }
             }
         }
+        // A view can only have one of these, so they are attached to different ones.
+        .background {
+            Color.clear.fileExporter(isPresented: $exporting, document: exportedSave,
+                                     contentType: .folder, defaultFilename: exportName) { result in
+                if case .failure(let error) = result {
+                    model.alert = error.localizedDescription
+                }
+                exportedSave = nil
+            }
+        }
+        .background {
+            Color.clear.fileImporter(isPresented: $importingSave,
+                                     allowedContentTypes: [.folder, .data]) { result in
+                if let saveGame {
+                    model.importSave(result, for: saveGame)
+                }
+            }
+        }
     }
+}
+
+/// A copy of the save data of a game.
+private struct SaveDocument: FileDocument {
+    static let readableContentTypes: [UTType] = [.folder]
+    let folder: FileWrapper
+
+    init(folder: FileWrapper) { self.folder = folder }
+    init(configuration: ReadConfiguration) throws { folder = configuration.file }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { folder }
 }
 
 /// Covers the app while files are added, because the emulator can't be used at the same time.
@@ -130,7 +198,6 @@ private struct GameRow: View {
                 }
             }
             Spacer()
-            Image(systemName: "play.circle").foregroundStyle(.tint).font(.title3)
         }
     }
 }

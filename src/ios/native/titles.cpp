@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <fmt/format.h>
 #include "common/file_util.h"
+#include "core/file_sys/archive_source_sd_savedata.h"
 #include "core/file_sys/cia_container.h"
 #include "core/file_sys/title_metadata.h"
 #include "core/hle/service/fs/archive.h"
@@ -108,6 +109,11 @@ Service::AM::InstallStatus Install(const std::string& path, std::function<void(d
 
 bool Uninstall(u64 title_id) {
     return Service::AM::UninstallProgram(SdCard, title_id).IsSuccess();
+}
+
+std::string GetSaveDirectory(u64 title_id) {
+    return FileSys::ArchiveSource_SDSaveData::GetSaveDataPathFor(
+        FileUtil::GetUserPath(FileUtil::UserPath::SDMCDir), title_id);
 }
 
 } // namespace Titles

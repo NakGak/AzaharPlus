@@ -106,6 +106,9 @@ typedef NS_ENUM(NSInteger, AZTitleKind) {
 + (void)resizeToWidth:(NSInteger)width
                height:(NSInteger)height NS_SWIFT_NAME(resize(width:height:));
 + (void)setPaused:(BOOL)paused NS_SWIFT_NAME(setPaused(_:));
+/// The directory with the save data of a game. It exists once the game has created it.
++ (NSString*)saveDirectoryOfGame:(uint64_t)titleID NS_SWIFT_NAME(saveDirectory(ofGame:));
+
 /// Blocks until the emulation thread has ended.
 + (void)stop;
 

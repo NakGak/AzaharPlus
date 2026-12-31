@@ -146,6 +146,83 @@ final class NativeCore: EmulatorCore {
         }
     }
 
+    // Save data
+
+    private func saveDirectory(of game: Game) throws -> URL {
+        let directory = URL(fileURLWithPath: AZCore.saveDirectory(ofGame: game.titleID), isDirectory: true)
+        // Without the game's own format information the game would erase imported save data.
+        guard game.titleID != 0, try !visibleFiles(in: directory).isEmpty else {
+            throw failure(String(localized: "This game has no save data yet. Start it once first."))
+        }
+        return directory
+    }
+
+    private func visibleFiles(in directory: URL) throws -> [URL] {
+        guard FileManager.default.fileExists(atPath: directory.path) else { return [] }
+        return try FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey],
+            options: .skipsHiddenFiles)
+    }
+
+    func exportSave(of game: Game) throws -> FileWrapper {
+        // Reads everything now, so that the copy doesn't change while the user picks a place.
+        try FileWrapper(url: saveDirectory(of: game), options: .immediate)
+    }
+
+    func importSave(_ url: URL, for game: Game) throws -> String {
+        // Waits until iCloud Drive has downloaded the files.
+        var coordinationError: NSError?
+        var result: Result<Void, Error> = .success(())
+        NSFileCoordinator().coordinate(readingItemAt: url, error: &coordinationError) { source in
+            result = Result { try replaceSave(of: game, with: source) }
+        }
+        if let coordinationError { throw coordinationError }
+        try result.get()
+        return String(localized: "The save data was replaced. The previous one is in the Files app under Crossplay, Save backups.")
+    }
+
+    private func replaceSave(of game: Game, with source: URL) throws {
+        let manager = FileManager.default
+        let current = try saveDirectory(of: game)
+        let currentFiles = try visibleFiles(in: current)
+        let mismatch = failure(String(localized: "This doesn't look like save data of this game."))
+
+        var files: [(source: URL, name: String)]
+        if try source.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true {
+            files = try visibleFiles(in: source).map { ($0, $0.lastPathComponent) }
+            let names = Set(currentFiles.map(\.lastPathComponent))
+            guard files.contains(where: { names.contains($0.name) }) else { throw mismatch }
+        } else {
+            // A single file may have been renamed, so it has to have the size of the current one.
+            guard currentFiles.count == 1,
+                  let size = try currentFiles[0].resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                  try source.resourceValues(forKeys: [.fileSizeKey]).fileSize == size else {
+                throw mismatch
+            }
+            files = [(source, currentFiles[0].lastPathComponent)]
+        }
+
+        // The current save data is only moved away once the new one is complete.
+        let new = current.deletingLastPathComponent().appendingPathComponent("import", isDirectory: true)
+        try? manager.removeItem(at: new)
+        defer { try? manager.removeItem(at: new) }
+        try manager.createDirectory(at: new, withIntermediateDirectories: true)
+        for file in files {
+            try manager.copyItem(at: file.source, to: new.appendingPathComponent(file.name))
+        }
+
+        let backups = documents.appendingPathComponent("Save backups", isDirectory: true)
+        try manager.createDirectory(at: backups, withIntermediateDirectories: true)
+        let backup = backups.appendingPathComponent(game.saveName, isDirectory: true)
+        try manager.moveItem(at: current, to: backup)
+        do {
+            try manager.moveItem(at: new, to: current)
+        } catch {
+            try? manager.moveItem(at: backup, to: current)
+            throw error
+        }
+    }
+
     // Emulation
 
     func start(_ game: Game, on layer: CAMetalLayer, size: CGSize, scale: CGFloat) -> String? {
